@@ -38,6 +38,7 @@ class Tickets(PaginatedStream):
         """
         current_date_time = datetime.now(tz=timezone.utc)
         cursor = start - timedelta(minutes=SEARCH_LOOKBACK_MINUTES)
+        seen_ids = set()
 
         while cursor < current_date_time:
             window_end = min(cursor + timedelta(days=SEARCH_STEP_DAYS), current_date_time)
@@ -57,7 +58,9 @@ class Tickets(PaginatedStream):
                 for ticket in page.get('results') or []:
                     rec_count += 1
                     last_updated_at = ticket['updated_at']
-                    yield ticket
+                    if ticket['id'] not in seen_ids:
+                        seen_ids.add(ticket['id'])
+                        yield ticket
 
             if rec_count < http.SEARCH_RESULT_CAP:
                 cursor = window_end

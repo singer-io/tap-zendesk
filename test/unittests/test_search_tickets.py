@@ -72,6 +72,12 @@ class TestSearchTickets(unittest.TestCase):
         self.assertEqual((ids[-2], ids[-1]), (1, 2))
         self.assertEqual(len(self.queries(call)), 2)
 
+    def test_ticket_repeated_by_a_restarted_query_is_emitted_once(self):
+        start = datetime.now(tz=timezone.utc) - timedelta(days=2)
+        day = (start + timedelta(days=1)).strftime("%Y-%m-%dT00:00:00Z")
+        ids, _ = self.run_search([capped_page((1, day)), search_page((1, day))], start)
+        self.assertEqual(ids.count(1), 1)
+
     def test_query_that_cannot_advance_steps_over_one_second(self):
         start = datetime.now(tz=timezone.utc) - timedelta(days=2)
         cursor = start - timedelta(minutes=SEARCH_LOOKBACK_MINUTES)
