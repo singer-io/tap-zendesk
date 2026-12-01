@@ -196,8 +196,8 @@ class TestASyncTicketAudits(unittest.TestCase):
         state = {}
         bookmark = utils.strptime_with_tz("2023-01-01T00:00:00Z")
         tickets = [
-            {"id": 1, "generated_timestamp": 1672531200, "fields": "duplicate"},
-            {"id": 2, "generated_timestamp": 1672531300, "fields": "duplicate"},
+            {"id": 1, "generated_timestamp": 1672531200, "updated_at": "2023-01-01T00:00:00Z", "fields": "duplicate"},
+            {"id": 2, "generated_timestamp": 1672531300, "updated_at": "2023-01-01T00:01:40Z", "fields": "duplicate"},
         ]
         mock_get_bookmark.return_value = bookmark
         mock_get_objects.return_value = tickets
@@ -245,10 +245,10 @@ class TestASyncTicketAudits(unittest.TestCase):
         state = {}
         bookmark = utils.strptime_with_tz("2023-01-01T00:00:00Z")
         tickets = [
-            {"id": 1, "generated_timestamp": 1672531200, "fields": "duplicate", "status": "deleted"},
-            {"id": 2, "generated_timestamp": 1672531300, "fields": "duplicate"},
-            {"id": 3, "generated_timestamp": 1672531200, "fields": "duplicate", "status": "deleted"},
-            {"id": 4, "generated_timestamp": 1672531300, "fields": "duplicate"}
+            {"id": 1, "generated_timestamp": 1672531200, "updated_at": "2023-01-01T00:00:00Z", "fields": "duplicate", "status": "deleted"},
+            {"id": 2, "generated_timestamp": 1672531300, "updated_at": "2023-01-01T00:01:40Z", "fields": "duplicate"},
+            {"id": 3, "generated_timestamp": 1672531200, "updated_at": "2023-01-01T00:00:00Z", "fields": "duplicate", "status": "deleted"},
+            {"id": 4, "generated_timestamp": 1672531300, "updated_at": "2023-01-01T00:01:40Z", "fields": "duplicate"}
         ]
 
         mock_get_bookmark.return_value = bookmark
@@ -308,15 +308,15 @@ class TestASyncTicketAudits(unittest.TestCase):
         state = {}
         bookmark = utils.strptime_with_tz("2023-01-01T00:00:00Z")
         tickets = [
-            {"id": 1, "generated_timestamp": 1672531200, "fields": "duplicate"},
-            {"id": 2, "generated_timestamp": 1672531300, "fields": "duplicate"},
-            {"id": 3, "generated_timestamp": 1672531200, "fields": "duplicate"},
-            {"id": 4, "generated_timestamp": 1672531300, "fields": "duplicate"},
-            {"id": 5, "generated_timestamp": 1672531300, "fields": "duplicate"},
-            {"id": 6, "generated_timestamp": 1672531300, "fields": "duplicate"},
-            {"id": 7, "generated_timestamp": 1672531300, "fields": "duplicate"},
-            {"id": 8, "generated_timestamp": 1672531300, "fields": "duplicate"},
-            {"id": 9, "generated_timestamp": 1672531300, "fields": "duplicate"}
+            {"id": 1, "generated_timestamp": 1672531200, "updated_at": "2023-01-01T00:00:00Z", "fields": "duplicate"},
+            {"id": 2, "generated_timestamp": 1672531300, "updated_at": "2023-01-01T00:01:40Z", "fields": "duplicate"},
+            {"id": 3, "generated_timestamp": 1672531200, "updated_at": "2023-01-01T00:00:00Z", "fields": "duplicate"},
+            {"id": 4, "generated_timestamp": 1672531300, "updated_at": "2023-01-01T00:01:40Z", "fields": "duplicate"},
+            {"id": 5, "generated_timestamp": 1672531300, "updated_at": "2023-01-01T00:01:40Z", "fields": "duplicate"},
+            {"id": 6, "generated_timestamp": 1672531300, "updated_at": "2023-01-01T00:01:40Z", "fields": "duplicate"},
+            {"id": 7, "generated_timestamp": 1672531300, "updated_at": "2023-01-01T00:01:40Z", "fields": "duplicate"},
+            {"id": 8, "generated_timestamp": 1672531300, "updated_at": "2023-01-01T00:01:40Z", "fields": "duplicate"},
+            {"id": 9, "generated_timestamp": 1672531300, "updated_at": "2023-01-01T00:01:40Z", "fields": "duplicate"}
         ]
         mock_get_bookmark.return_value = bookmark
         mock_get_objects.return_value = tickets
@@ -506,7 +506,7 @@ class TestASyncTicketAudits(unittest.TestCase):
         mock_get_objects.return_value = [
             {
                 "id": 1,
-                "generated_timestamp": 1672531200,
+                "generated_timestamp": 1672531200, "updated_at": "2023-01-01T00:00:00Z",
                 "fields": "duplicate",
                 "metric_set": {"id": "m1"},
             },
@@ -553,7 +553,7 @@ class TestASyncTicketAudits(unittest.TestCase):
         state = {"bookmarks": {"ticket_metric_events": {"time": "2023-01-01T00:00:00Z"}}}
         mock_get_bookmark.return_value = utils.strptime_with_tz("2023-01-01T00:00:00Z")
         mock_get_objects.return_value = [
-            {"id": 1, "generated_timestamp": 1672531200, "fields": "duplicate"},
+            {"id": 1, "generated_timestamp": 1672531200, "updated_at": "2023-01-01T00:00:00Z", "fields": "duplicate"},
         ]
         config = {
             'start_date': '2024-01-01T00:00:00Z',
@@ -610,9 +610,9 @@ class TestASyncTicketAudits(unittest.TestCase):
         state = {}
         mock_get_bookmark.return_value = utils.strptime_with_tz("2023-01-01T00:00:00Z")
         mock_get_objects.return_value = [
-            {"id": 1, "generated_timestamp": 1522723243, "fields": "duplicate"},  # 2018, older than bookmark
-            {"id": 2, "generated_timestamp": 1672531200, "fields": "duplicate"},  # 2023-01-01, matches bookmark
-            {"id": 3, "generated_timestamp": 1672617600, "fields": "duplicate"},  # 2023-01-02, newer than bookmark
+            {"id": 1, "generated_timestamp": 1522723243, "updated_at": "2018-04-03T02:40:43Z", "fields": "duplicate"},  # 2018, older than bookmark
+            {"id": 2, "generated_timestamp": 1672531200, "updated_at": "2023-01-01T00:00:00Z", "fields": "duplicate"},  # 2023-01-01, matches bookmark
+            {"id": 3, "generated_timestamp": 1672617600, "updated_at": "2023-01-02T00:00:00Z", "fields": "duplicate"},  # 2023-01-02, newer than bookmark
         ]
         config = {
             'start_date': '2024-01-01T00:00:00Z',

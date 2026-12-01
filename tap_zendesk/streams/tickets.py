@@ -1,6 +1,6 @@
 import asyncio
 import time
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Dict
 
 import pytz
@@ -18,6 +18,9 @@ from tap_zendesk.streams.ticket_comments import TicketComments
 from tap_zendesk.streams.ticket_metric_events import TicketMetricEvents
 from tap_zendesk.streams.ticket_metrics import TicketMetrics
 
+SEARCH_STEP_DAYS = 7
+SEARCH_LOOKBACK_MINUTES = 15
+
 
 class Tickets(PaginatedStream):
     name = "tickets"
@@ -28,23 +31,41 @@ class Tickets(PaginatedStream):
     pagination_type = "cursor"
     children = ['ticket_audits', 'ticket_metrics', 'ticket_metric_events', 'ticket_comments', 'side_conversations']
 
-    def get_objects(self, **kwargs):
+    def get_objects(self, start):
         """
-        Yield tickets from List Tickets. `include=metric_sets` side-loads metric sets either as
-        a top-level collection keyed by `ticket_id` or nested in each ticket as `metric_set`;
-        both are normalised to the nested form read by `sync`.
+        Yield tickets using the search endpoint that includes archived tickets too
+        sliding search window to overcome the 1000 recsc limitation on the endpoint
         """
-        pages = http.get_cursor_based(
-            self.get_stream_endpoint(), http.get_credential(self.config),
-            self.request_timeout, self.page_size, **kwargs)
+        current_date_time = datetime.now(tz=timezone.utc)
+        cursor = start - timedelta(minutes=SEARCH_LOOKBACK_MINUTES)
 
-        for page in pages:
-            metric_sets = {metric_set.get('ticket_id'): metric_set
-                           for metric_set in page.get('metric_sets') or []}
-            for ticket in self.get_nested_value(page, self.item_key, []) or []:
-                if not ticket.get('metric_set') and ticket.get('id') in metric_sets:
-                    ticket['metric_set'] = metric_sets[ticket['id']]
-                yield ticket
+        while cursor < current_date_time:
+            window_end = min(cursor + timedelta(days=SEARCH_STEP_DAYS), current_date_time)
+            LOGGER.info("Searching tickets updated between %s and %s", cursor.isoformat(), window_end.isoformat())
+            query = (f"type:ticket updated>={cursor.strftime('%Y-%m-%dT%H:%M:%SZ')} "
+                     f"updated<{window_end.strftime('%Y-%m-%dT%H:%M:%SZ')}")
+
+            pages = http.get_search_results(
+                subdomain=self.config['subdomain'],
+                access_token=http.get_credential(self.config),
+                request_timeout=self.request_timeout,
+                query=query, page_size=self.page_size,
+                include='tickets(metric_sets)')
+
+            rec_count, last_updated_at = 0, None
+            for page in pages:
+                for ticket in page.get('results') or []:
+                    rec_count += 1
+                    last_updated_at = ticket['updated_at']
+                    yield ticket
+
+            if rec_count < http.SEARCH_RESULT_CAP:
+                cursor = window_end
+            else:
+                # Window was cut off at the cap, so continue from the last ticket seen.
+                # If it did not move past the cursor, 1,000+ tickets share that second; step over it.
+                last_updated = utils.strptime_with_tz(last_updated_at)
+                cursor = last_updated if last_updated > cursor else cursor + timedelta(seconds=1)
 
     def sync(self, state, parent_obj: Dict = None): #pylint: disable=too-many-statements,too-many-nested-blocks
 
@@ -66,17 +87,13 @@ class Tickets(PaginatedStream):
         max_event_time = events_bookmark
         traversal_floor = min(bookmark, events_bookmark)
 
-        # List Tickets does not include archived tickets, so neither they nor their
-        # children are synced. Records are ordered by updated_at, which can differ from the
-        # generated_timestamp bookmark, so the order is never relied upon: both bookmarks are
-        # committed only after every page has been walked, never part way through.
+        # Tickets come from Search because List Tickets excludes archived tickets. Records are
+        # ordered by updated_at, which can differ from the order of the bookmark, so both
+        # bookmarks are committed only after every window has been walked.
         # Metric events are not requested here, as Zendesk documents that sideload for a single
         # ticket only; they are fetched per ticket instead.
         # https://developer.zendesk.com/documentation/ticketing/using-the-zendesk-api/side_loading/#supported-endpoints
-        tickets = self.get_objects(params={
-            'sort': 'updated_at',
-            'include': 'metric_sets'
-        })
+        tickets = self.get_objects(traversal_floor)
 
         if audits_stream.is_selected():
             LOGGER.info("Syncing ticket_audits per ticket...")
@@ -119,7 +136,7 @@ class Tickets(PaginatedStream):
         for ticket in tickets:
             zendesk_metrics.capture('ticket')
 
-            generated_timestamp_dt = datetime.fromtimestamp(ticket.get('generated_timestamp'), tz=timezone.utc).replace(tzinfo=pytz.UTC)
+            generated_timestamp_dt = datetime.strptime(ticket['updated_at'], START_DATE_FORMAT).replace(tzinfo=pytz.UTC)
 
             # The API doesn't filter by start_time, so filter client side.
             if generated_timestamp_dt < traversal_floor:
@@ -217,9 +234,10 @@ class Tickets(PaginatedStream):
         '''
         Check whether the permission was given to access stream resources or not.
         '''
-        url = self.get_stream_endpoint()
-        # Convert start_date parameter to timestamp to pass with request param
-        start_time = datetime.strptime(self.config['start_date'], START_DATE_FORMAT).timestamp()
-
-        http.call_api(url, self.request_timeout, params={'start_time': start_time, 'per_page': 1},
-                      headers=http.build_headers(http.get_credential(self.config)))
+        start = datetime.strptime(self.config['start_date'], START_DATE_FORMAT)
+        next(http.get_search_results(
+            subdomain=self.config['subdomain'],
+            access_token=http.get_credential(self.config),
+            request_timeout=self.request_timeout,
+            query=f"type:ticket updated>={start.strftime('%Y-%m-%dT%H:%M:%SZ')}",
+            page_size=1))

@@ -2,7 +2,7 @@ import base64
 import re
 from time import sleep
 from asyncio import sleep as async_sleep
-from urllib.parse import urlsplit
+from urllib.parse import urlsplit, urljoin
 import backoff
 import requests
 import singer
@@ -17,6 +17,7 @@ from tap_zendesk.exceptions import (
 
 
 LOGGER = singer.get_logger()
+SEARCH_RESULT_CAP = 1000
 # Default wait time for 429 and 5xx error
 DEFAULT_WAIT = 60
 # Default wait time for backoff for conflict error
@@ -199,6 +200,42 @@ def get_cursor_based(url, access_token, request_timeout, page_size, cursor=None,
             raise ValueError("Repeated 'after_cursor' while 'has_more' is true.")
         seen_cursors.add(next_cursor)
         params['page[after]'] = next_cursor
+
+def get_search_results(subdomain, access_token, request_timeout, query, page_size=100, include=None):
+    """
+    Paginate /api/v2/search.json for a single query. Yields the raw page JSONs.
+    Search returns at most SEARCH_RESULT_CAP results per query.
+    """
+    base_url = BASE_URL.format(subdomain=validate_subdomain(subdomain))
+    url = urljoin(base_url, 'search.json')
+    headers = build_headers(access_token=access_token)
+    params = {
+        'query': query,
+        'per_page': page_size,
+        'sort_by': 'updated_at',
+        'sort_order': 'asc',
+    }
+    if include:
+        params['include'] = include
+    next_url = url
+    fetched = 0
+    while next_url:
+        validate_url(next_url, url)
+        response = call_api(
+            next_url,
+            request_timeout,
+            params=params if next_url == url else None,
+            headers=headers,
+        )
+        response_json = response.json()
+        yield response_json
+        fetched += len(response_json.get('results') or [])
+        # Zendesk returns a 422 for pages past the cap
+        if fetched >= SEARCH_RESULT_CAP:
+            return
+        next_url = response_json.get('next_page')
+        params = None
+
 
 def get_offset_based(url, access_token, request_timeout, page_size, **kwargs):
     """
