@@ -5,6 +5,8 @@ from tap_zendesk.streams.abstracts import (
 
 class ScheduleHolidays(ChildBookmarkMixin, PaginatedStream):
     name = "schedule_holidays"
+    # Depends on business-hours schedules.
+    is_optional = True
     replication_method = "INCREMENTAL"
     replication_key = "start_date"
     key_properties = ["id"]
