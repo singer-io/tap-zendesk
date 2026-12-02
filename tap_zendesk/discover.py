@@ -3,7 +3,7 @@ import json
 import singer
 import zenpy
 from tap_zendesk.streams import STREAMS
-from tap_zendesk.exceptions import ZendeskForbiddenError
+from tap_zendesk.exceptions import ZendeskForbiddenError, ZendeskNotFoundError
 
 LOGGER = singer.get_logger()
 
@@ -48,6 +48,16 @@ def discover_streams(client, config):
                 continue  # Do NOT append to streams list
             # Essential stream: collect name; reported at the end of discovery.
             error_list.append(stream.name)
+        except ZendeskNotFoundError:
+            if stream.is_optional:
+                # Some plan-gated features (e.g. skills-based routing) answer 404 instead of 403
+                # when they are not enabled for the account. Exclude the stream, as for a 403.
+                LOGGER.warning(
+                    "Stream '%s' is not available for this account (endpoint returned 404). "
+                    "It will be excluded from the available streams.", stream.name)
+                continue  # Do NOT append to streams list
+            # A 404 on an essential stream is unexpected; fail instead of hiding it.
+            raise
         except zenpy.lib.exception.APIException as e:
             args0 = json.loads(e.args[0])
             err = args0.get('error')

@@ -71,7 +71,7 @@ class Stream():
     children = []
     count = 0
     # Streams with is_optional=True depend on a specific plan tier or paid add-on.
-    # A 403 on these during discovery excludes them from the catalog rather than
+    # A 403 or 404 on these during discovery excludes them from the catalog rather than
     # blocking connection creation.
     is_optional = False
 

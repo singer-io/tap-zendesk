@@ -69,7 +69,7 @@ class TestDiscovery(unittest.TestCase):
         "audit_logs, automations, bookmarks, brands, custom_objects, custom_roles, deleted_tickets, deleted_users, " \
         "dynamic_content_items, groups, group_memberships, macros, organizations, sessions, " \
         "sharing_agreements, side_conversations_events, recipient_addresses, suspended_tickets, tags, targets, target_failures, " \
-        "tickets, ticket_audits, ticket_fields, ticket_forms, users, account_attribute_definitions, account_attributes, locales, " \
+        "tickets, ticket_audits, ticket_fields, ticket_forms, users, locales, " \
         "job_statuses, macro_actions, macro_categories, macro_definitions, monitored_twitter_handles, organization_memberships, " \
         "organization_subscriptions, support_requests, resource_collections, satisfaction_reasons, schedules, triggers, " \
         "trigger_categories, views, workspaces, ticket_skips.")
@@ -109,8 +109,8 @@ class TestDiscovery(unittest.TestCase):
         "activities, audit_logs, automations, bookmarks, brands, custom_objects, custom_roles, deleted_tickets, deleted_users, " \
         "dynamic_content_items, groups, group_memberships, macros, organizations, sessions, " \
         "sharing_agreements, side_conversations_events, sla_policies, recipient_addresses, suspended_tickets, tags, " \
-        "targets, target_failures, tickets, ticket_audits, ticket_fields, ticket_forms, users, account_attribute_definitions, " \
-        "account_attributes, locales, job_statuses, macro_actions, macro_categories, macro_definitions, monitored_twitter_handles, " \
+        "targets, target_failures, tickets, ticket_audits, ticket_fields, ticket_forms, users, " \
+        "locales, job_statuses, macro_actions, macro_categories, macro_definitions, monitored_twitter_handles, " \
         "organization_memberships, organization_subscriptions, support_requests, resource_collections, satisfaction_reasons, " \
         "schedules, triggers, trigger_categories, views, workspaces, ticket_skips.")
 
@@ -149,7 +149,7 @@ class TestDiscovery(unittest.TestCase):
         "activities, audit_logs, automations, bookmarks, brands, custom_objects, custom_roles, deleted_tickets, deleted_users, " \
         "dynamic_content_items, groups, group_memberships, macros, organizations, sessions, " \
         "sharing_agreements, side_conversations_events, recipient_addresses, suspended_tickets, tags, targets, target_failures, " \
-        "tickets, ticket_audits, ticket_fields, ticket_forms, users, account_attribute_definitions, account_attributes, locales, " \
+        "tickets, ticket_audits, ticket_fields, ticket_forms, users, locales, " \
         "job_statuses, macro_actions, macro_categories, macro_definitions, monitored_twitter_handles, organization_memberships, " \
         "organization_subscriptions, support_requests, resource_collections, satisfaction_reasons, schedules, triggers, " \
         "trigger_categories, views, workspaces, ticket_skips.")
