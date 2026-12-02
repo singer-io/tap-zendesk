@@ -5,6 +5,8 @@ from tap_zendesk.streams.abstracts import (
 
 class TriggerRevisions(ChildBookmarkMixin, PaginatedStream):
     name = "trigger_revisions"
+    # Trigger revisions are plan-dependent and tied to a parent trigger; the endpoint can answer 404.
+    is_optional = True
     replication_method = "INCREMENTAL"
     replication_key = "created_at"
     key_properties = ["id", "trigger_id"]
