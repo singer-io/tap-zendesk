@@ -4,7 +4,7 @@ from tap_zendesk.streams.abstracts import (
 
 class SideConversations(PaginatedStream):
     name = "side_conversations"
-    # Side conversations is a plan-gated add-on.
+    # Optional: depends on side conversations being enabled for the account.
     is_optional = True
     replication_method = "INCREMENTAL"
     replication_key = "updated_at"

@@ -70,9 +70,9 @@ class Stream():
     parent = ""
     children = []
     count = 0
-    # Streams with is_optional=True depend on a specific plan tier or paid add-on.
-    # A 403 or 404 on these during discovery excludes them from the catalog rather than
-    # blocking connection creation.
+    # Streams with is_optional=True depend on a plan tier, paid add-on or enabled feature.
+    # A 403 or 404 on these during discovery excludes them (and their child streams) from the
+    # catalog rather than blocking connection creation.
     is_optional = False
 
     def __init__(self, client=None, config=None):

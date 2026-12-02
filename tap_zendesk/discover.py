@@ -27,7 +27,7 @@ def load_shared_schema_refs():
 def _drop_children_of_excluded_streams(streams, excluded):
     """
     A child stream is synced through its parent, so it cannot produce data when the parent is
-    excluded from the catalog. Their own check_access may be a no-op, so drop them here.
+    excluded from the catalog. A child's own check_access can be a no-op, so exclude it here.
     """
     dropped = True
     while dropped:
@@ -36,8 +36,8 @@ def _drop_children_of_excluded_streams(streams, excluded):
             parent = STREAMS[entry['stream']].parent
             if parent and parent in excluded:
                 LOGGER.warning(
-                    "Stream '%s' is excluded because its parent stream '%s' is not available "
-                    "for this account.", entry['stream'], parent)
+                    "Stream '%s' was excluded from discovery because its parent stream '%s' "
+                    "is not available for this account.", entry['stream'], parent)
                 streams.remove(entry)
                 excluded.add(entry['stream'])
                 dropped = True
@@ -72,11 +72,12 @@ def discover_streams(client, config):
             error_list.append(stream.name)
         except ZendeskNotFoundError:
             if stream.is_optional:
-                # Some plan-gated features (e.g. skills-based routing) answer 404 instead of 403
-                # when they are not enabled for the account. Exclude the stream, as for a 403.
+                # Features that are not enabled for the account can answer 404 instead of 403.
+                # Exclude the stream from the catalog, as is done for a 403.
                 LOGGER.warning(
-                    "Stream '%s' is not available for this account (endpoint returned 404). "
-                    "It will be excluded from the available streams.", stream.name)
+                    "Stream '%s' was excluded from discovery because its endpoint returned "
+                    "404 (not found). The feature may not be available for this account.",
+                    stream.name)
                 excluded.add(stream.name)
                 continue  # Do NOT append to streams list
             # A 404 on an essential stream is unexpected; fail instead of hiding it.

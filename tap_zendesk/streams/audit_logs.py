@@ -4,7 +4,7 @@ from tap_zendesk.streams.abstracts import (
 
 class AuditLogs(PaginatedStream):
     name = "audit_logs"
-    # Enterprise-plan feature; accounts without it answer 403.
+    # Optional: may not be available on every plan (the endpoint can return 403).
     is_optional = True
     replication_method = "INCREMENTAL"
     replication_key = "created_at"

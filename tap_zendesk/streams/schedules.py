@@ -5,7 +5,7 @@ from tap_zendesk.streams.abstracts import (
 
 class Schedules(ParentChildBookmarkMixin, PaginatedStream):
     name = "schedules"
-    # Business hours; the endpoint answers 404 on accounts without it.
+    # Optional: business hours may not be enabled for the account (the endpoint then returns 404).
     is_optional = True
     replication_method = "INCREMENTAL"
     replication_key = "updated_at"

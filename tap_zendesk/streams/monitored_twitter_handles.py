@@ -4,7 +4,7 @@ from tap_zendesk.streams.abstracts import (
 
 class MonitoredTwitterHandles(PaginatedStream):
     name = "monitored_twitter_handles"
-    # Requires the Twitter/X channel.
+    # Optional: depends on the Twitter channel being enabled for the account.
     is_optional = True
     replication_method = "INCREMENTAL"
     replication_key = "updated_at"
