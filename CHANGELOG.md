@@ -1,7 +1,8 @@
 # Changelog
 
-## Unreleased
-  * Discovery no longer fails when an optional stream answers 404 because its feature is not enabled for the account; the stream is excluded from the catalog with a warning. `account_attributes` and `account_attribute_definitions` (skills-based routing) are now optional. A 404 on an essential stream still fails discovery. Also optional now: `schedules`, `schedule_holidays`, `audit_logs`, `satisfaction_reasons`, `user_attribute_values`, `ticket_skips`, `side_conversations`, `side_conversations_events`, `monitored_twitter_handles`, `workspaces` and `trigger_revisions`.
+## 2.11.1
+  * Discovery no longer fails when an optional stream answers 404 because its feature is not enabled for the account; the stream is excluded from the catalog with a warning. A 404 on an essential stream still fails discovery.
+  * Streams that depend on a plan tier or add-on (skills-based routing, business hours, audit logs, satisfaction reasons, side conversations, ticket skips, workspaces, trigger revisions, Twitter handles) are now optional.
 
 ## 2.11.0
   * Add new field in `ticket_audits` schema and updated existing schema definition [#205](https://github.com/singer-io/tap-zendesk/pull/205)
