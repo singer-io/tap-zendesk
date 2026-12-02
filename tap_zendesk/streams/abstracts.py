@@ -11,7 +11,7 @@ from singer import (
 )
 from singer.metrics import Point
 from tap_zendesk import http
-from tap_zendesk.exceptions import ZendeskForbiddenError, ZendeskNotFoundError
+from tap_zendesk.exceptions import ZendeskForbiddenError
 
 
 LOGGER = singer.get_logger()
@@ -465,83 +465,3 @@ class ChildBookmarkMixin:
             self.bookmark_value = super().get_bookmark(state, stream)
 
         return self.bookmark_value
-
-
-class OptionalChildFeatureMixin:
-    """
-    Feature-aware access check and 404 handling for optional child streams whose endpoint
-    needs a parent id (so the generic check_access cannot probe them).
-
-    A 404 on a child endpoint is ambiguous: the parent record may have been deleted, or the
-    account may not have the feature. The two are told apart by asking for the parent record:
-    if it still exists, the 404 means the feature is unavailable.
-
-    Subclasses set `parent_list_endpoint`, `parent_list_item_key` and `parent_show_endpoint`
-    (with an `{id}` placeholder), and optionally `parent_list_params`.
-    """
-    parent_list_endpoint = None
-    parent_list_item_key = None
-    parent_show_endpoint = None
-    parent_list_params = {}
-    feature_unavailable = False
-
-    def _api_url(self, path):
-        format_values = self.config.copy()
-        http.validate_subdomain(format_values["subdomain"])
-        base_url = http.BASE_URL.format(**format_values)
-        url = urljoin(base_url + '/', path.lstrip('/'))
-        http.validate_url(url, base_url)
-        return url
-
-    def _get(self, url, params=None):
-        return http.call_api(url, self.request_timeout, params=params,
-                             headers=http.build_headers(http.get_credential(self.config)))
-
-    def _first_parent_id(self):
-        """Return the id of one existing parent record, or None when there is none."""
-        params = {'per_page': 1, **self.parent_list_params}
-        records = self._get(self._api_url(self.parent_list_endpoint), params).json().get(
-            self.parent_list_item_key) or []
-        return records[0].get('id') if records else None
-
-    def _parent_exists(self, parent_id):
-        try:
-            self._get(self._api_url(self.parent_show_endpoint.format(id=parent_id)))
-        except ZendeskNotFoundError:
-            return False
-        return True
-
-    def check_access(self):
-        """
-        Probe the child endpoint with a real parent record. Raises ZendeskNotFoundError only
-        when the parent exists but the child endpoint is not found, i.e. the feature is not
-        available. Other errors, such as a 403, propagate to discovery unchanged. When there is
-        no parent record to probe with, or the parent vanished, the result is inconclusive and
-        the stream is kept.
-        """
-        parent_id = self._first_parent_id()
-        if parent_id is None:
-            return
-        try:
-            self._get(self.get_stream_endpoint(parent_obj={'id': parent_id}), {'per_page': 1})
-        except ZendeskNotFoundError:
-            if self._parent_exists(parent_id):
-                raise
-            LOGGER.info("Stream '%s': probe parent %s no longer exists; access check inconclusive.",
-                        self.name, parent_id)
-
-    def get_objects(self, **kwargs):
-        if self.feature_unavailable:
-            return
-        try:
-            yield from super().get_objects(**kwargs)
-        except ZendeskNotFoundError:
-            parent_id = (kwargs.get('parent_obj') or {}).get('id')
-            if parent_id is not None and not self._parent_exists(parent_id):
-                # Deleted parent: nothing to sync for it, carry on with the next parent.
-                LOGGER.info("Stream '%s': parent %s no longer exists; skipping it.", self.name, parent_id)
-                return
-            # The parent exists, so the feature itself is unavailable for this account.
-            self.feature_unavailable = True
-            LOGGER.warning("Stream '%s' is not available for this account (endpoint returned 404); "
-                           "skipping it for this sync.", self.name)
