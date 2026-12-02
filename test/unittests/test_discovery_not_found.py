@@ -2,8 +2,9 @@ import unittest
 from unittest.mock import patch
 
 from tap_zendesk import discover
-from tap_zendesk.exceptions import ZendeskNotFoundError
-from tap_zendesk.streams import AccountAttributeDefinitions, AccountAttributes, Groups
+from tap_zendesk.exceptions import ZendeskForbiddenError, ZendeskNotFoundError
+from tap_zendesk.streams import (AccountAttributeDefinitions, AccountAttributes, Groups,
+                                 ScheduleHolidays, Schedules)
 
 CONFIG = {"subdomain": "example", "access_token": "token", "start_date": "2024-01-01T00:00:00Z"}
 NOT_FOUND = ZendeskNotFoundError("HTTP-error-code: 404, Error: The resource you have specified cannot be found.")
@@ -45,6 +46,25 @@ class TestDiscoveryNotFound(unittest.TestCase):
     def test_essential_stream_404_still_fails(self):
         with self.assertRaises(ZendeskNotFoundError):
             self._discover([Groups, AccountAttributeDefinitions], not_found=[Groups])
+
+    def test_children_of_excluded_parent_are_dropped(self):
+        """schedule_holidays has a no-op check_access, but needs schedules, so it goes too."""
+        result = self._discover([Groups, Schedules, ScheduleHolidays], not_found=[Schedules])
+        self.assertEqual([s["stream"] for s in result], ["groups"])
+
+    def test_children_kept_when_parent_available(self):
+        result = self._discover([Groups, Schedules, ScheduleHolidays], not_found=[])
+        self.assertEqual(sorted(s["stream"] for s in result),
+                         ["groups", "schedule_holidays", "schedules"])
+
+    def test_children_dropped_when_parent_forbidden_and_optional(self):
+        with patch.object(Schedules, "check_access", side_effect=ZendeskForbiddenError("403")), \
+             patch.object(ScheduleHolidays, "check_access"), \
+             patch.object(Groups, "check_access"), \
+             patch.dict("tap_zendesk.discover.STREAMS",
+                        {c.name: c for c in (Groups, Schedules, ScheduleHolidays)}, clear=True):
+            result = discover.discover_streams(None, dict(CONFIG))
+        self.assertEqual([s["stream"] for s in result], ["groups"])
 
 
 if __name__ == "__main__":

@@ -24,9 +24,30 @@ def load_shared_schema_refs():
 
     return shared_schema_refs
 
+def _drop_children_of_excluded_streams(streams, excluded):
+    """
+    A child stream is synced through its parent, so it cannot produce data when the parent is
+    excluded from the catalog. Their own check_access may be a no-op, so drop them here.
+    """
+    dropped = True
+    while dropped:
+        dropped = False
+        for entry in list(streams):
+            parent = STREAMS[entry['stream']].parent
+            if parent and parent in excluded:
+                LOGGER.warning(
+                    "Stream '%s' is excluded because its parent stream '%s' is not available "
+                    "for this account.", entry['stream'], parent)
+                streams.remove(entry)
+                excluded.add(entry['stream'])
+                dropped = True
+    return streams
+
+
 def discover_streams(client, config):
     streams = []
     error_list = []
+    excluded = set()
     refs = load_shared_schema_refs()
 
     for stream in STREAMS.values():
@@ -45,6 +66,7 @@ def discover_streams(client, config):
                 LOGGER.warning(
                     "Stream '%s' is not available for this account (plan tier or add-on not "
                     "provisioned). It will be excluded from the available streams.", stream.name)
+                excluded.add(stream.name)
                 continue  # Do NOT append to streams list
             # Essential stream: collect name; reported at the end of discovery.
             error_list.append(stream.name)
@@ -55,6 +77,7 @@ def discover_streams(client, config):
                 LOGGER.warning(
                     "Stream '%s' is not available for this account (endpoint returned 404). "
                     "It will be excluded from the available streams.", stream.name)
+                excluded.add(stream.name)
                 continue  # Do NOT append to streams list
             # A 404 on an essential stream is unexpected; fail instead of hiding it.
             raise
@@ -73,6 +96,8 @@ def discover_streams(client, config):
                 raise e from None # raise error if it is other than 403 forbidden error
 
         streams.append({'stream': stream.name, 'tap_stream_id': stream.name, 'schema': schema, 'metadata': stream.load_metadata()})
+
+    streams = _drop_children_of_excluded_streams(streams, excluded)
 
     if error_list:
         # Use only essential (non-optional) streams as the threshold for the hard-fail check,
