@@ -1,8 +1,9 @@
 from tap_zendesk.streams.abstracts import (
-    PaginatedStream
+    PaginatedStream,
+    OptionalChildFeatureMixin
 )
 
-class SideConversations(PaginatedStream):
+class SideConversations(OptionalChildFeatureMixin, PaginatedStream):
     name = "side_conversations"
     # Side conversations is a plan-gated add-on.
     is_optional = True
@@ -13,13 +14,9 @@ class SideConversations(PaginatedStream):
     item_key = 'side_conversations'
     pagination_type = "offset"
     parent = 'tickets'
-
-    def check_access(self):
-        '''
-        Check whether the permission was given to access stream resources or not.
-        '''
-        # We load metrics as side load of triggers, so we don't need to check access
-        return
+    parent_list_endpoint = 'tickets'
+    parent_list_item_key = 'tickets'
+    parent_show_endpoint = 'tickets/{id}'
 
     def get_stream_endpoint(self, **kwargs) -> str:
         """

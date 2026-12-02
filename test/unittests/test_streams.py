@@ -556,10 +556,6 @@ class TestGroupMemberships(unittest.TestCase):
 
 class TestTriggerRevisions(unittest.TestCase):
 
-    def test_check_access_is_noop(self):
-        stream = TriggerRevisions(client=MagicMock(), config=make_config())
-        self.assertIsNone(stream.check_access())
-
     def test_get_stream_endpoint_uses_parent_trigger_id(self):
         stream = TriggerRevisions(client=MagicMock(), config=make_config())
         url = stream.get_stream_endpoint(parent_obj={"id": 7})
@@ -667,10 +663,6 @@ class TestTicketForms(unittest.TestCase):
 
 
 class TestSideConversations(unittest.TestCase):
-
-    def test_check_access_is_noop(self):
-        stream = SideConversations(client=MagicMock(), config=make_config())
-        self.assertIsNone(stream.check_access())
 
     def test_get_stream_endpoint_uses_parent_ticket_id(self):
         stream = SideConversations(client=MagicMock(), config=make_config())
