@@ -4,6 +4,8 @@ from tap_zendesk.streams.abstracts import (
 
 class Workspaces(PaginatedStream):
     name = "workspaces"
+    # Optional: may not be available on every plan.
+    is_optional = True
     replication_method = "INCREMENTAL"
     replication_key = "updated_at"
     key_properties = ["id"]

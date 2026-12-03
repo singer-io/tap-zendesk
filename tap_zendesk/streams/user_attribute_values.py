@@ -6,6 +6,8 @@ from tap_zendesk.streams.users import UserSubStreamMixin
 
 class UserAttributeValues(UserSubStreamMixin, ChildBookmarkMixin, PaginatedStream):
     name = "user_attribute_values"
+    # Optional: depends on skills-based routing being enabled for the account.
+    is_optional = True
     replication_method = "INCREMENTAL"
     replication_key = "updated_at"
     key_properties = ["id"]

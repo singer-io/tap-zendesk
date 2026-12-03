@@ -10,3 +10,5 @@ class AccountAttributes(PaginatedStream):
     endpoint = 'routing/attributes'
     item_key = 'attributes'
     pagination_type = "offset"
+    # Optional: skills-based routing may not be enabled for the account (the endpoint then returns 404).
+    is_optional = True

@@ -66,13 +66,13 @@ class TestDiscovery(unittest.TestCase):
 
         # Verifying the logger message
         mock_logger.assert_called_with("Unauthorized streams excluded from catalog: " \
-        "audit_logs, automations, bookmarks, brands, custom_objects, custom_roles, deleted_tickets, deleted_users, " \
+        "automations, bookmarks, brands, custom_objects, custom_roles, deleted_tickets, deleted_users, " \
         "dynamic_content_items, groups, group_memberships, macros, organizations, sessions, " \
-        "sharing_agreements, side_conversations_events, recipient_addresses, suspended_tickets, tags, targets, target_failures, " \
-        "tickets, ticket_audits, ticket_fields, ticket_forms, users, account_attribute_definitions, account_attributes, locales, " \
-        "job_statuses, macro_actions, macro_categories, macro_definitions, monitored_twitter_handles, organization_memberships, " \
-        "organization_subscriptions, support_requests, resource_collections, satisfaction_reasons, schedules, triggers, " \
-        "trigger_categories, views, workspaces, ticket_skips.")
+        "sharing_agreements, recipient_addresses, suspended_tickets, tags, targets, target_failures, " \
+        "tickets, ticket_audits, ticket_fields, ticket_forms, users, locales, " \
+        "job_statuses, macro_actions, macro_categories, macro_definitions, organization_memberships, " \
+        "organization_subscriptions, support_requests, resource_collections, triggers, " \
+        "trigger_categories, views.")
 
     @patch("tap_zendesk.discover.LOGGER.warning")
     @patch('tap_zendesk.streams.TalkPhoneNumbers.check_access')
@@ -106,13 +106,13 @@ class TestDiscovery(unittest.TestCase):
 
         # Verifying the logger message
         mock_logger.assert_called_with("Unauthorized streams excluded from catalog: " \
-        "activities, audit_logs, automations, bookmarks, brands, custom_objects, custom_roles, deleted_tickets, deleted_users, " \
+        "activities, automations, bookmarks, brands, custom_objects, custom_roles, deleted_tickets, deleted_users, " \
         "dynamic_content_items, groups, group_memberships, macros, organizations, sessions, " \
-        "sharing_agreements, side_conversations_events, sla_policies, recipient_addresses, suspended_tickets, tags, " \
-        "targets, target_failures, tickets, ticket_audits, ticket_fields, ticket_forms, users, account_attribute_definitions, " \
-        "account_attributes, locales, job_statuses, macro_actions, macro_categories, macro_definitions, monitored_twitter_handles, " \
-        "organization_memberships, organization_subscriptions, support_requests, resource_collections, satisfaction_reasons, " \
-        "schedules, triggers, trigger_categories, views, workspaces, ticket_skips.")
+        "sharing_agreements, sla_policies, recipient_addresses, suspended_tickets, tags, " \
+        "targets, target_failures, tickets, ticket_audits, ticket_fields, ticket_forms, users, " \
+        "locales, job_statuses, macro_actions, macro_categories, macro_definitions, " \
+        "organization_memberships, organization_subscriptions, support_requests, resource_collections, " \
+        "triggers, trigger_categories, views.")
 
     @patch("tap_zendesk.discover.LOGGER.warning")
     @patch('tap_zendesk.streams.TalkPhoneNumbers.check_access')
@@ -146,13 +146,13 @@ class TestDiscovery(unittest.TestCase):
 
         # Verifying the logger message
         mock_logger.assert_called_with("Unauthorized streams excluded from catalog: " \
-        "activities, audit_logs, automations, bookmarks, brands, custom_objects, custom_roles, deleted_tickets, deleted_users, " \
+        "activities, automations, bookmarks, brands, custom_objects, custom_roles, deleted_tickets, deleted_users, " \
         "dynamic_content_items, groups, group_memberships, macros, organizations, sessions, " \
-        "sharing_agreements, side_conversations_events, recipient_addresses, suspended_tickets, tags, targets, target_failures, " \
-        "tickets, ticket_audits, ticket_fields, ticket_forms, users, account_attribute_definitions, account_attributes, locales, " \
-        "job_statuses, macro_actions, macro_categories, macro_definitions, monitored_twitter_handles, organization_memberships, " \
-        "organization_subscriptions, support_requests, resource_collections, satisfaction_reasons, schedules, triggers, " \
-        "trigger_categories, views, workspaces, ticket_skips.")
+        "sharing_agreements, recipient_addresses, suspended_tickets, tags, targets, target_failures, " \
+        "tickets, ticket_audits, ticket_fields, ticket_forms, users, locales, " \
+        "job_statuses, macro_actions, macro_categories, macro_definitions, organization_memberships, " \
+        "organization_subscriptions, support_requests, resource_collections, triggers, " \
+        "trigger_categories, views.")
 
     @patch('tap_zendesk.streams.TalkPhoneNumbers.check_access')
     @patch('tap_zendesk.streams.TicketMetricEvents.check_access')

@@ -5,6 +5,8 @@ from tap_zendesk.streams.abstracts import (
 
 class TriggerRevisions(ChildBookmarkMixin, PaginatedStream):
     name = "trigger_revisions"
+    # Optional: may not be available on every account (the endpoint can return 404).
+    is_optional = True
     replication_method = "INCREMENTAL"
     replication_key = "created_at"
     key_properties = ["id", "trigger_id"]
