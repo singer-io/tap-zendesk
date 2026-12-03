@@ -92,7 +92,7 @@ def run_search(answers, start=BASE, end=BASE + WEEK, **config):
     zendesk = FakeZendesk(search=answers)
     stream = streams.Tickets(config={**CONFIG, **config})
     with patch("tap_zendesk.http.call_api", side_effect=zendesk):
-        tickets = list(stream.get_objects(search_window=(start, end)))
+        tickets = list(stream.get_objects_search(start, end))
     return tickets, zendesk
 
 
@@ -289,8 +289,8 @@ class TestSearchWindow(unittest.TestCase):
             with self.subTest(search_window_days=value):
                 self.assertEqual(self.window(search_window_days=value), timedelta(days=7))
 
-    def test_window_is_at_least_one_second(self):
-        self.assertEqual(self.window(search_window_days=0.000001), timedelta(seconds=1))
+    def test_window_too_small_to_represent_uses_the_default(self):
+        self.assertEqual(self.window(search_window_days=1e-12), timedelta(days=7))
 
     def test_range_is_split_into_one_query_per_window(self):
         for window_days, range_days, expected in ((None, 7, 1), (None, 8, 2), (0.5, 2, 4), ("0.25", 1, 4), (30, 60, 2)):

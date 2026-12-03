@@ -60,7 +60,7 @@ incremental outputs, not incremental API reads: bookmarks filter records locally
 after retrieval. An unchanged account still incurs the full list scan. A recent
 `start_date`, a later bookmark, or selecting only a child does not eliminate that
 parent scan. Tickets here means the non-archived tickets visible to the credentials; archived
-tickets are read separately with the Search API when the bookmark is older than 120 days.
+tickets are read with the Search API when the tickets bookmark is missing or at least 90 days old.
 
 The [List Users](https://developer.zendesk.com/api-reference/ticketing/users/users/#list-users),
 [List Organizations](https://developer.zendesk.com/api-reference/ticketing/organizations/organizations/#list-organizations),
@@ -165,6 +165,7 @@ OAuth is the default authentication method for `tap-zendesk`. To use OAuth, you 
 }
 ```
 - `request_timeout` (integer, `300`): It is the time for which request should wait to get response. It is an optional parameter and default request_timeout is 300 seconds.
+- `search_window_days` (number, `7`): Length in days of each Search window used to read archived tickets. It is an optional parameter and accepts fractions such as `0.5`.
 ### Using API Tokens
 
 For a simplified, but less granular setup, you can use the API Token authentication which can be generated from the Zendesk Admin page. See https://support.zendesk.com/hc/en-us/articles/226022787-Generating-a-new-API-token- for more details about generating an API Token. You'll then be able to use the admins's `email` and the generated `api_token` to authenticate.
@@ -180,5 +181,6 @@ For a simplified, but less granular setup, you can use the API Token authenticat
 }
 ```
 - `request_timeout` (integer, `300`):It is the time for which request should wait to get response. It is an optional parameter and default request_timeout is 300 seconds.
+- `search_window_days` (number, `7`): Length in days of each Search window used to read archived tickets. It is an optional parameter and accepts fractions such as `0.5`.
 
 Copyright &copy; 2018 Stitch
