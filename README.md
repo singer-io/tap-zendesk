@@ -27,7 +27,8 @@ now uses the paginated replacements listed in Zendesk's
   Search runs in `updated` windows of `search_window_days` (optional, default `7`, fractions such
   as `0.5` allowed). Search returns at most 1,000 results per query, so when a window reaches the
   cap, or Search answers 422, the query restarts from the last ticket's `updated_at` (one second
-  later if that cannot move it). After a Search sync the bookmark value is the latest ticket
+  later if that cannot move it). A Search sync starts 15 minutes before the bookmark, so tickets Search had not
+  indexed by the last sync are read again. After a Search sync the bookmark value is the latest ticket
   `updated_at`, stored under the same `generated_timestamp` key. Archived tickets' metrics,
   metric events, audits, comments and side conversations are synced as for any ticket. A
   connection whose bookmark is already newer than its archived tickets does not backfill them:

@@ -4,6 +4,8 @@
   * Sync archived tickets again. List Tickets excludes archived tickets (closed for about 120 days, sometimes sooner), so a sync with no `tickets` bookmark, or a bookmark at least 90 days old, reads all tickets updated since the bookmark (or `start_date`) up to now with the Search API in `updated` windows, and that sync uses Search only. Any other sync reads List Tickets only, as before.
   * When a Search window reaches the 1,000-result cap or Search answers 422, the query restarts from the last ticket's `updated_at`, stepping over one second when the start cannot move. Search `per_page` is rounded up to an even number.
   * Add the optional `search_window_days` config (default `7`, fractional values such as `0.5` allowed) to set the length of each Search window.
+  * A Search sync starts 15 minutes before the bookmark, so tickets Search had not indexed by the last sync are read again.
+  * Search `per_page` is capped at 100, the Search maximum.
   * The bookmark key and replication key (`generated_timestamp`) are unchanged. After a Search sync the bookmark value is the latest ticket `updated_at`.
   * Existing connections do not backfill archived tickets automatically: reset the `tickets` state or run a full resync.
 
