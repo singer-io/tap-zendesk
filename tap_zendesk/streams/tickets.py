@@ -22,6 +22,8 @@ from tap_zendesk.streams.ticket_metrics import TicketMetrics
 SEARCH_STEP_DAYS = 7
 # An account with no ticket updated within this age keeps an old bookmark, so each sync stays on Search
 SEARCH_BOOKMARK_AGE_DAYS = 90
+# Search can lag behind recent updates, so a Search sync starts this far before the bookmark
+SEARCH_LOOKBACK = timedelta(minutes=15)
 
 
 def make_page_size_even(page_size):
@@ -68,12 +70,14 @@ class Tickets(PaginatedStream):
         """Return the method that reads tickets: Search for a first sync or an old bookmark, else List Tickets."""
         now = datetime.now(tz=timezone.utc)
         # The bookmark is seeded with start_date before sync(), so a bookmark equal to it is a first sync
-        is_first_sync = bookmark == utils.strptime_with_tz(self.config['start_date'])
+        start_date = utils.strptime_with_tz(self.config['start_date'])
+        is_first_sync = bookmark == start_date
 
         if is_first_sync or bookmark <= now - timedelta(days=SEARCH_BOOKMARK_AGE_DAYS):
+            search_start = max(traversal_floor - SEARCH_LOOKBACK, start_date)
             LOGGER.info("Using Search API to fetch tickets updated since %s in windows of %s",
-                        traversal_floor.isoformat(), self.get_search_window())
-            return partial(self.get_objects_search, start=traversal_floor, end=now)
+                        search_start.isoformat(), self.get_search_window())
+            return partial(self.get_objects_search, start=search_start, end=now)
 
         LOGGER.info("Using List Tickets API for bookmark %s", bookmark.isoformat())
         return self.get_objects
@@ -163,6 +167,10 @@ class Tickets(PaginatedStream):
         # https://developer.zendesk.com/documentation/ticketing/using-the-zendesk-api/side_loading/#supported-endpoints
         sync_strategy = self.decide_sync_strategy(state, bookmark, traversal_floor)
         read_with_search = sync_strategy != self.get_objects
+        if read_with_search:
+            # Tickets inside the lookback were synced before and are read again
+            bookmark, events_bookmark, traversal_floor = (
+                moment - SEARCH_LOOKBACK for moment in (bookmark, events_bookmark, traversal_floor))
         tickets = sync_strategy(params={
             'sort': 'updated_at',
             'include': 'metric_sets'

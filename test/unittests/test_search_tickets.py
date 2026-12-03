@@ -7,7 +7,7 @@ from singer import CatalogEntry, Transformer, utils
 
 from tap_zendesk import http, streams
 from tap_zendesk.exceptions import ZendeskUnprocessableEntityError
-from tap_zendesk.streams.tickets import SEARCH_BOOKMARK_AGE_DAYS, make_page_size_even
+from tap_zendesk.streams.tickets import SEARCH_BOOKMARK_AGE_DAYS, SEARCH_LOOKBACK, make_page_size_even
 
 CONFIG = {"start_date": "2026-01-01T00:00:00Z", "subdomain": "example", "access_token": "token"}
 SEARCH_URL = "https://example.zendesk.com/api/v2/search.json"
@@ -158,7 +158,8 @@ class TestWhichEndpointASyncReads(unittest.TestCase):
 
         self.assertEqual(ticket_ids(records), [1])
         self.assertEqual(zendesk.list_requests, [])
-        self.assertTrue(zendesk.queries[0].startswith(f"type:ticket updated>={bookmark} "))
+        lookback_start = iso(utils.strptime_with_tz(bookmark) - SEARCH_LOOKBACK)
+        self.assertTrue(zendesk.queries[0].startswith(f"type:ticket updated>={lookback_start} "))
         self.assertEqual(utils.strptime_with_tz(state["bookmarks"]["tickets"]["generated_timestamp"]),
                          utils.strptime_with_tz(updated_at))
 
@@ -187,7 +188,7 @@ class TestWhichEndpointASyncReads(unittest.TestCase):
         zendesk = FakeZendesk()
         run_sync(tickets_state(iso(bookmark)), zendesk)
         self.assertEqual(zendesk.list_requests, [])
-        self.assertTrue(zendesk.queries[0].startswith(f"type:ticket updated>={iso(bookmark)} "))
+        self.assertTrue(zendesk.queries[0].startswith(f"type:ticket updated>={iso(bookmark - SEARCH_LOOKBACK)} "))
 
     def test_bookmark_with_an_offset_is_searched_in_utc(self):
         bookmark = self.now - timedelta(days=200)
@@ -198,7 +199,7 @@ class TestWhichEndpointASyncReads(unittest.TestCase):
 
         self.assertEqual(ticket_ids(records), [1])
         self.assertTrue(offset_bookmark.endswith("+05:30"))
-        self.assertTrue(zendesk.queries[0].startswith(f"type:ticket updated>={iso(bookmark)} "))
+        self.assertTrue(zendesk.queries[0].startswith(f"type:ticket updated>={iso(bookmark - SEARCH_LOOKBACK)} "))
         for query in zendesk.queries:
             self.assertRegex(query, r"^type:ticket updated>=[\d\-T:]+Z updated<[\d\-T:]+Z$")
 
