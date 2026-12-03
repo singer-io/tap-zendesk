@@ -68,6 +68,10 @@ class Tickets(PaginatedStream):
 
     def decide_sync_strategy(self, state, bookmark, traversal_floor):
         """Return the method that reads tickets: Search for a first sync or an old bookmark, else List Tickets."""
+        if str(self.config.get('disable_archived_tickets', False)).lower() == 'true':
+            LOGGER.info("disable_archived_tickets is set: using List Tickets API")
+            return self.get_objects
+
         now = datetime.now(tz=timezone.utc)
         # The bookmark is seeded with start_date before sync(), so a bookmark equal to it is a first sync
         start_date = utils.strptime_with_tz(self.config['start_date'])

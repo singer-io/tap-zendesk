@@ -166,6 +166,7 @@ OAuth is the default authentication method for `tap-zendesk`. To use OAuth, you 
 }
 ```
 - `request_timeout` (integer, `300`): It is the time for which request should wait to get response. It is an optional parameter and default request_timeout is 300 seconds.
+- `disable_archived_tickets` (boolean, `false`): When `true`, tickets are always read with List Tickets and archived tickets are not synced. It is an optional parameter.
 - `search_window_days` (number, `7`): Length in days of each Search window used to read archived tickets. It is an optional parameter and accepts fractions such as `0.5`.
 ### Using API Tokens
 
@@ -182,6 +183,7 @@ For a simplified, but less granular setup, you can use the API Token authenticat
 }
 ```
 - `request_timeout` (integer, `300`):It is the time for which request should wait to get response. It is an optional parameter and default request_timeout is 300 seconds.
+- `disable_archived_tickets` (boolean, `false`): When `true`, tickets are always read with List Tickets and archived tickets are not synced. It is an optional parameter.
 - `search_window_days` (number, `7`): Length in days of each Search window used to read archived tickets. It is an optional parameter and accepts fractions such as `0.5`.
 
 Copyright &copy; 2018 Stitch
