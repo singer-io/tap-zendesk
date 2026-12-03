@@ -19,6 +19,7 @@ from tap_zendesk.exceptions import (
 
 LOGGER = singer.get_logger()
 SEARCH_RESULT_CAP = 1000
+SEARCH_MAX_PAGE_SIZE = 100
 SEARCH_CAP_REACHED = 'search_cap_reached'
 # Default wait time for 429 and 5xx error
 DEFAULT_WAIT = 60
@@ -210,7 +211,7 @@ def get_search_results(subdomain, access_token, request_timeout, query, page_siz
     headers = build_headers(access_token=access_token)
     params = {
         'query': query,
-        'per_page': page_size,
+        'per_page': min(page_size, SEARCH_MAX_PAGE_SIZE),
         'sort_by': 'updated_at',
         'sort_order': 'asc',
     }

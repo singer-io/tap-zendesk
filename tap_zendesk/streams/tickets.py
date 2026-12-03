@@ -67,10 +67,12 @@ class Tickets(PaginatedStream):
     def decide_sync_strategy(self, state, bookmark, traversal_floor):
         """Return the method that reads tickets: Search for a first sync or an old bookmark, else List Tickets."""
         now = datetime.now(tz=timezone.utc)
-        has_bookmark = singer.get_bookmark(state, self.name, self.replication_key) is not None
+        # The bookmark is seeded with start_date before sync(), so a bookmark equal to it is a first sync
+        is_first_sync = bookmark == utils.strptime_with_tz(self.config['start_date'])
 
-        if not has_bookmark or bookmark <= now - timedelta(days=SEARCH_BOOKMARK_AGE_DAYS):
-            LOGGER.info("Using Search API to fetch tickets updated since %s", traversal_floor.isoformat())
+        if is_first_sync or bookmark <= now - timedelta(days=SEARCH_BOOKMARK_AGE_DAYS):
+            LOGGER.info("Using Search API to fetch tickets updated since %s in windows of %s",
+                        traversal_floor.isoformat(), self.get_search_window())
             return partial(self.get_objects_search, start=traversal_floor, end=now)
 
         LOGGER.info("Using List Tickets API for bookmark %s", bookmark.isoformat())
@@ -120,6 +122,8 @@ class Tickets(PaginatedStream):
                 last_updated = utils.strptime_with_tz(last_updated_at) if last_updated_at else query_start
                 # Search filters in whole seconds, so tickets past the cap in one second cannot be queried apart
                 if last_updated == query_start:
+                    LOGGER.warning("Search returned %s tickets updated at %s: tickets past the limit in that second "
+                                   "cannot be queried and are skipped", http.SEARCH_RESULT_CAP, query_start.isoformat())
                     query_start += timedelta(seconds=1)
                     emitted_ids.clear()
                     emitted_timestamp = None
@@ -282,6 +286,8 @@ class Tickets(PaginatedStream):
 
         # Commit the bookmarks only once everything was fetched. Neither is ordered like the
         # cursor, so advancing mid-run could skip older records if the sync is interrupted.
+        LOGGER.info("Tickets bookmark set to %s from the ticket %s", max_generated_timestamp.isoformat(),
+                    'updated_at' if read_with_search else 'generated_timestamp')
         self.update_bookmark(state, self.name, utils.strftime(max_generated_timestamp))
         if events_selected:
             self.update_bookmark(state, metric_events_stream.name,

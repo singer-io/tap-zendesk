@@ -85,8 +85,8 @@ def sync_tickets(state, pages, events=None, selected=("tickets", "ticket_metric_
     """
     run = Run()
     events = events or {}
-    # These tests cover List Tickets, which only runs for a stored bookmark newer than the Search age
-    state.setdefault("bookmarks", {}).setdefault("tickets", {"generated_timestamp": CONFIG["start_date"]})
+    # These tests cover List Tickets, which only runs for a stored bookmark after start_date and newer than the Search age
+    state.setdefault("bookmarks", {}).setdefault("tickets", {"generated_timestamp": "2023-01-01T00:00:01Z"})
 
     async def show_ticket(session, url, request_timeout, params=None, headers=None):
         ticket_id = int(url.rsplit("/", 1)[1])
@@ -317,7 +317,7 @@ class TestInterruptedTicketSync(unittest.TestCase):
                                 "2023-01-20T00:00:00Z")
 
     def test_resumed_sync_still_reaches_the_ticket_missed_by_the_interruption(self):
-        state = {"bookmarks": {"tickets": {"generated_timestamp": "2023-01-01T00:00:00Z"}}}
+        state = {"bookmarks": {"tickets": {"generated_timestamp": "2023-01-01T00:00:01Z"}}}
         run = self.interrupted_run(state)
         persisted = run.state_writes[-1]
 
