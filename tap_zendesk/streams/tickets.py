@@ -68,7 +68,7 @@ class Tickets(PaginatedStream):
 
     def decide_sync_strategy(self, state, bookmark, traversal_floor):
         """Return the method that reads tickets: Search for a first sync or an old bookmark, else List Tickets."""
-        if str(self.config.get('disable_archived_tickets', False)).lower() == 'true':
+        if self.config.get('disable_archived_tickets', False):
             LOGGER.info("disable_archived_tickets is set: using List Tickets API")
             return self.get_objects
 
