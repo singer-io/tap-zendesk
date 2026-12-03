@@ -13,6 +13,8 @@ from tap_zendesk.exceptions import (
 )
 
 
+# These tests cover List Tickets, which only runs for a stored bookmark newer than the Search age
+@patch("tap_zendesk.streams.tickets.SEARCH_BOOKMARK_AGE_DAYS", 36500)
 class TestASyncTicketAudits(unittest.TestCase):
 
     def make_catalog_entry(self, stream_name: str, selected: bool = True) -> CatalogEntry:
@@ -193,7 +195,7 @@ class TestASyncTicketAudits(unittest.TestCase):
         Test that sync does not extract records for audits and comments when both of them are not selected.
         """
         # Mock the necessary data
-        state = {}
+        state = {"bookmarks": {"tickets": {"generated_timestamp": "2023-01-01T00:00:00Z"}}}
         bookmark = utils.strptime_with_tz("2023-01-01T00:00:00Z")
         tickets = [
             {"id": 1, "generated_timestamp": 1672531200, "fields": "duplicate"},
@@ -242,7 +244,7 @@ class TestASyncTicketAudits(unittest.TestCase):
         Test that sync does not extract records for audits and comments when both of them are not selected.
         """
         # Mock the necessary data
-        state = {}
+        state = {"bookmarks": {"tickets": {"generated_timestamp": "2023-01-01T00:00:00Z"}}}
         bookmark = utils.strptime_with_tz("2023-01-01T00:00:00Z")
         tickets = [
             {"id": 1, "generated_timestamp": 1672531200, "fields": "duplicate", "status": "deleted"},
@@ -305,7 +307,7 @@ class TestASyncTicketAudits(unittest.TestCase):
         Test that sync does not extract records for audits and comments when both of them are not selected.
         """
         # Mock the necessary data
-        state = {}
+        state = {"bookmarks": {"tickets": {"generated_timestamp": "2023-01-01T00:00:00Z"}}}
         bookmark = utils.strptime_with_tz("2023-01-01T00:00:00Z")
         tickets = [
             {"id": 1, "generated_timestamp": 1672531200, "fields": "duplicate"},
@@ -501,7 +503,7 @@ class TestASyncTicketAudits(unittest.TestCase):
         When metrics_stream is selected and a ticket carries a 'metric_set',
         sync must yield the metric_set record (lines 71-73 of tickets.py).
         """
-        state = {}
+        state = {"bookmarks": {"tickets": {"generated_timestamp": "2023-01-01T00:00:00Z"}}}
         mock_get_bookmark.return_value = utils.strptime_with_tz("2023-01-01T00:00:00Z")
         mock_get_objects.return_value = [
             {
@@ -550,7 +552,8 @@ class TestASyncTicketAudits(unittest.TestCase):
         Metric events are fetched per ticket (the sideload is documented for a single
         ticket only), so sync() must emit what the per-ticket fetch returns.
         """
-        state = {"bookmarks": {"ticket_metric_events": {"time": "2023-01-01T00:00:00Z"}}}
+        state = {"bookmarks": {"tickets": {"generated_timestamp": "2023-01-01T00:00:00Z"},
+                               "ticket_metric_events": {"time": "2023-01-01T00:00:00Z"}}}
         mock_get_bookmark.return_value = utils.strptime_with_tz("2023-01-01T00:00:00Z")
         mock_get_objects.return_value = [
             {"id": 1, "generated_timestamp": 1672531200, "fields": "duplicate"},
@@ -607,7 +610,7 @@ class TestASyncTicketAudits(unittest.TestCase):
         (and not re-process children for) any ticket older than the bookmark itself,
         regardless of the order records are returned in.
         """
-        state = {}
+        state = {"bookmarks": {"tickets": {"generated_timestamp": "2023-01-01T00:00:00Z"}}}
         mock_get_bookmark.return_value = utils.strptime_with_tz("2023-01-01T00:00:00Z")
         mock_get_objects.return_value = [
             {"id": 1, "generated_timestamp": 1522723243, "fields": "duplicate"},  # 2018, older than bookmark
