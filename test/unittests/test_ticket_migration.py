@@ -85,6 +85,8 @@ def sync_tickets(state, pages, events=None, selected=("tickets", "ticket_metric_
     """
     run = Run()
     events = events or {}
+    # These tests cover List Tickets, which only runs for a stored bookmark newer than the Search age
+    state.setdefault("bookmarks", {}).setdefault("tickets", {"generated_timestamp": CONFIG["start_date"]})
 
     async def show_ticket(session, url, request_timeout, params=None, headers=None):
         ticket_id = int(url.rsplit("/", 1)[1])
@@ -106,6 +108,7 @@ def sync_tickets(state, pages, events=None, selected=("tickets", "ticket_metric_
         stack.enter_context(patch("tap_zendesk.streams.tickets.CONCURRENCY_LIMIT", batch_size or 20))
         stack.enter_context(patch("tap_zendesk.streams.tickets.AUDITS_REQUEST_PER_MINUTE", 450))
         stack.enter_context(patch("tap_zendesk.streams.tickets.time.sleep"))
+        stack.enter_context(patch("tap_zendesk.streams.tickets.SEARCH_BOOKMARK_AGE_DAYS", 36500))
         run.list_calls = stack.enter_context(patch("tap_zendesk.http.call_api", side_effect=pages))
         try:
             for record in streams.Tickets(config=CONFIG).sync(state):
@@ -386,6 +389,7 @@ class TestFullAccountScans(unittest.TestCase):
                     streams.STREAMS[name], "stream", catalog_entry(name, name == stream.name)))
             stack.enter_context(patch("tap_zendesk.streams.tickets.singer.write_state"))
             stack.enter_context(patch("tap_zendesk.streams.tickets.zendesk_metrics.capture"))
+            stack.enter_context(patch("tap_zendesk.streams.tickets.SEARCH_BOOKMARK_AGE_DAYS", 36500))
             child_request = stack.enter_context(patch("tap_zendesk.http.call_api_async"))
             request = stack.enter_context(patch("tap_zendesk.http.requests.get", side_effect=list_page))
             records = list(stream.sync(state))

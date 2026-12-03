@@ -1,6 +1,6 @@
 import asyncio
 import time
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Dict
 
 import pytz
@@ -18,6 +18,14 @@ from tap_zendesk.streams.ticket_comments import TicketComments
 from tap_zendesk.streams.ticket_metric_events import TicketMetricEvents
 from tap_zendesk.streams.ticket_metrics import TicketMetrics
 
+SEARCH_STEP_DAYS = 7
+SEARCH_BOOKMARK_AGE_DAYS = 90
+
+
+def make_page_size_even(page_size):
+    """Return `page_size`, plus one when it is odd (7 becomes 8, 100 stays 100)."""
+    return page_size + 1 if page_size % 2 else page_size
+
 
 class Tickets(PaginatedStream):
     name = "tickets"
@@ -28,12 +36,17 @@ class Tickets(PaginatedStream):
     pagination_type = "cursor"
     children = ['ticket_audits', 'ticket_metrics', 'ticket_metric_events', 'ticket_comments', 'side_conversations']
 
-    def get_objects(self, **kwargs):
+    def get_objects(self, search_window=None, **kwargs):
         """
-        Yield tickets from List Tickets. `include=metric_sets` side-loads metric sets either as
-        a top-level collection keyed by `ticket_id` or nested in each ticket as `metric_set`;
-        both are normalised to the nested form read by `sync`.
+        Yield tickets from List Tickets, or from Search when `search_window=(start, end)` is given.
+        `include=metric_sets` side-loads metric sets either as a top-level collection keyed by
+        `ticket_id` or nested in each ticket as `metric_set`; both are normalised to the nested
+        form read by `sync`.
         """
+        if search_window:
+            yield from self.search_tickets(*search_window)
+            return
+
         pages = http.get_cursor_based(
             self.get_stream_endpoint(), http.get_credential(self.config),
             self.request_timeout, self.page_size, **kwargs)
@@ -45,6 +58,68 @@ class Tickets(PaginatedStream):
                 if not ticket.get('metric_set') and ticket.get('id') in metric_sets:
                     ticket['metric_set'] = metric_sets[ticket['id']]
                 yield ticket
+
+    def get_search_window(self):
+        """Length of one Search window from `search_window_days`, which can be a fraction of a day."""
+        try:
+            days = float(self.config.get('search_window_days') or SEARCH_STEP_DAYS)
+        except (TypeError, ValueError):
+            days = 0
+        if not days > 0 or days == float('inf'):
+            days = SEARCH_STEP_DAYS
+        return timedelta(seconds=max(1, round(days * 86400)))
+
+    def search_tickets(self, start, end):
+        """Yield every ticket updated in [start, end) from Search, restarting a query that reaches the cap."""
+        window_start = start.astimezone(timezone.utc).replace(microsecond=0)
+        end = end.astimezone(timezone.utc)
+        window_length = self.get_search_window()
+        emitted_ids = set()
+        emitted_timestamp = None
+
+        while window_start < end:
+            window_end = min(window_start + window_length, end)
+            query_start = window_start
+
+            while query_start < window_end:
+                LOGGER.info("Searching tickets updated between %s and %s", query_start.isoformat(), window_end.isoformat())
+                query = (f"type:ticket updated>={query_start.strftime(START_DATE_FORMAT)} "
+                         f"updated<{window_end.strftime(START_DATE_FORMAT)}")
+
+                pages = http.get_search_results(
+                    subdomain=self.config['subdomain'],
+                    access_token=http.get_credential(self.config),
+                    request_timeout=self.request_timeout,
+                    query=query, page_size=make_page_size_even(self.page_size),
+                    include='tickets(metric_sets)')
+
+                record_count, last_updated_at, cap_reached = 0, None, False
+                for page in pages:
+                    cap_reached = cap_reached or bool(page.get(http.SEARCH_CAP_REACHED))
+                    for ticket in page.get('results') or []:
+                        record_count += 1
+                        last_updated_at = ticket['updated_at']
+                        if ticket['updated_at'] != emitted_timestamp:
+                            emitted_ids.clear()
+                            emitted_timestamp = ticket['updated_at']
+                        if ticket['id'] not in emitted_ids:
+                            emitted_ids.add(ticket['id'])
+                            yield ticket
+
+                if not cap_reached and record_count < http.SEARCH_RESULT_CAP:
+                    break
+
+                last_updated = utils.strptime_with_tz(last_updated_at) if last_updated_at else query_start
+                if last_updated == query_start:
+                    query_start += timedelta(seconds=1)
+                    emitted_ids.clear()
+                    emitted_timestamp = None
+                else:
+                    query_start = last_updated
+
+            window_start = window_end
+            emitted_ids.clear()
+            emitted_timestamp = None
 
     def sync(self, state, parent_obj: Dict = None): #pylint: disable=too-many-statements,too-many-nested-blocks
 
@@ -73,10 +148,23 @@ class Tickets(PaginatedStream):
         # Metric events are not requested here, as Zendesk documents that sideload for a single
         # ticket only; they are fetched per ticket instead.
         # https://developer.zendesk.com/documentation/ticketing/using-the-zendesk-api/side_loading/#supported-endpoints
-        tickets = self.get_objects(params={
-            'sort': 'updated_at',
-            'include': 'metric_sets'
-        })
+        now = datetime.now(tz=timezone.utc)
+        has_bookmark = singer.get_bookmark(state, self.name, self.replication_key) is not None
+
+        read_with_search = (
+            not has_bookmark
+            or bookmark <= now - timedelta(days=SEARCH_BOOKMARK_AGE_DAYS)
+        )
+
+        if read_with_search:
+            LOGGER.info("Using Search API to fetch tickets updated since %s", traversal_floor.isoformat())
+            tickets = self.get_objects(search_window=(traversal_floor, now))
+        else:
+            LOGGER.info("Using List Tickets API for bookmark %s", bookmark.isoformat())
+            tickets = self.get_objects(params={
+                'sort': 'updated_at',
+                'include': 'metric_sets'
+            })
 
         if audits_stream.is_selected():
             LOGGER.info("Syncing ticket_audits per ticket...")
@@ -119,7 +207,11 @@ class Tickets(PaginatedStream):
         for ticket in tickets:
             zendesk_metrics.capture('ticket')
 
-            generated_timestamp_dt = datetime.fromtimestamp(ticket.get('generated_timestamp'), tz=timezone.utc).replace(tzinfo=pytz.UTC)
+            # Search tickets are bookmarked on updated_at, List Tickets on generated_timestamp
+            if read_with_search:
+                generated_timestamp_dt = utils.strptime_with_tz(ticket['updated_at'])
+            else:
+                generated_timestamp_dt = datetime.fromtimestamp(ticket.get('generated_timestamp'), tz=timezone.utc).replace(tzinfo=pytz.UTC)
 
             # The API doesn't filter by start_time, so filter client side.
             if generated_timestamp_dt < traversal_floor:
