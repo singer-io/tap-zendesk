@@ -1,14 +1,8 @@
 # Changelog
 
 ## 2.12.0
-  * Sync archived tickets again. List Tickets excludes archived tickets (closed for about 120 days, sometimes sooner), so a sync with no `tickets` bookmark, or a bookmark at least 90 days old, reads all tickets updated since the bookmark (or `start_date`) up to now with the Search API in `updated` windows, and that sync uses Search only. Any other sync reads List Tickets only, as before.
-  * When a Search window reaches the 1,000-result cap or Search answers 422, the query restarts from the last ticket's `updated_at`, stepping over one second when the start cannot move. Search `per_page` is rounded up to an even number.
-  * Add the optional `disable_archived_tickets` config (default `false`). When `true`, tickets are always read with List Tickets and archived tickets are not synced.
-  * Add the optional `search_window_days` config (default `7`, fractional values such as `0.5` allowed) to set the length of each Search window.
-  * A Search sync starts 15 minutes before the bookmark, so tickets Search had not indexed by the last sync are read again.
-  * Search `per_page` is capped at 100, the Search maximum.
-  * The bookmark key and replication key (`generated_timestamp`) are unchanged. After a Search sync the bookmark value is the latest ticket `updated_at`.
-  * Existing connections do not backfill archived tickets automatically: reset the `tickets` state or run a full resync.
+  * Sync archived tickets again with the Search API on a first sync or an old `tickets` bookmark; reset the `tickets` state to backfill [#208](https://github.com/singer-io/tap-zendesk/pull/208)
+  * Add optional `search_window_days` and `disable_archived_tickets` config
 
 ## 2.11.1
   * Discovery no longer fails when an optional stream answers 404 because its feature is not enabled for the account; the stream is excluded from the catalog with a warning. A 404 on an essential stream still fails discovery.
