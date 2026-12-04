@@ -78,7 +78,8 @@ class Tickets(PaginatedStream):
         is_first_sync = bookmark == start_date
 
         if is_first_sync or bookmark <= now - timedelta(days=SEARCH_BOOKMARK_AGE_DAYS):
-            search_start = max(traversal_floor - SEARCH_LOOKBACK, start_date)
+            # The lookback never goes before start_date, but a floor already before it is kept
+            search_start = max(traversal_floor - SEARCH_LOOKBACK, min(traversal_floor, start_date))
             LOGGER.info("Using Search API to fetch tickets updated since %s in windows of %s",
                         search_start.isoformat(), self.get_search_window())
             return partial(self.get_objects_search, start=search_start, end=now)
