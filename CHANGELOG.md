@@ -1,5 +1,8 @@
 # Changelog
 
+## 2.12.1
+  * Avoid ticket audit throttling for batches that make no audit or comment requests.
+
 ## 2.12.0
   * Sync archived tickets using the Search API [#208](https://github.com/singer-io/tap-zendesk/pull/208)
   * Add `search_window_days` and `disable_archived_tickets` config options [#208](https://github.com/singer-io/tap-zendesk/pull/208)

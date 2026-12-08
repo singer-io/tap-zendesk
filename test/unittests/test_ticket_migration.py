@@ -73,12 +73,14 @@ class Run:
         self.list_calls = None
         self.event_requests = []
         self.state_writes = []
+        self.sleep_calls = None
 
     def emitted(self, stream_name):
         return [record for entry, record in self.records if entry.tap_stream_id == stream_name]
 
 
-def sync_tickets(state, pages, events=None, selected=("tickets", "ticket_metric_events"), batch_size=None):
+def sync_tickets(state, pages, events=None, selected=("tickets", "ticket_metric_events"), batch_size=None,
+                 request_limit=450):
     """
     `pages`: responses of List Tickets (an exception in the list is raised as the next request).
     `events`: ticket id -> Show Ticket response (or exception) returned by the per-ticket request.
@@ -106,8 +108,8 @@ def sync_tickets(state, pages, events=None, selected=("tickets", "ticket_metric_
         stack.enter_context(patch("tap_zendesk.http.call_api_async", new=show_ticket))
         # Other tests leave these module settings changed, so pin them and never really sleep
         stack.enter_context(patch("tap_zendesk.streams.tickets.CONCURRENCY_LIMIT", batch_size or 20))
-        stack.enter_context(patch("tap_zendesk.streams.tickets.AUDITS_REQUEST_PER_MINUTE", 450))
-        stack.enter_context(patch("tap_zendesk.streams.tickets.time.sleep"))
+        stack.enter_context(patch("tap_zendesk.streams.tickets.AUDITS_REQUEST_PER_MINUTE", request_limit))
+        run.sleep_calls = stack.enter_context(patch("tap_zendesk.streams.tickets.time.sleep"))
         stack.enter_context(patch("tap_zendesk.streams.tickets.SEARCH_BOOKMARK_AGE_DAYS", 36500))
         run.list_calls = stack.enter_context(patch("tap_zendesk.http.call_api", side_effect=pages))
         try:
@@ -242,6 +244,34 @@ class TestMetricEventBookmarks(unittest.TestCase):
         selected = ["ticket_metric_events"]
         validate_dependencies(selected)
         self.assertEqual(selected, ["ticket_metric_events", "tickets"])
+
+
+class TestTicketChildThrottling(unittest.TestCase):
+    def test_ticket_only_batches_do_not_throttle_without_child_requests(self):
+        tickets = [make_ticket(i, "2023-01-05T00:00:00Z") for i in range(1, 5)]
+        run = sync_tickets({}, [make_page(tickets)], selected=("tickets",), batch_size=2, request_limit=2)
+
+        self.assertIsNone(run.error)
+        self.assertEqual(len(run.emitted("tickets")), 4)
+        run.sleep_calls.assert_not_called()
+
+    def test_selected_metric_events_still_throttle(self):
+        tickets = [make_ticket(i, "2023-01-05T00:00:00Z") for i in range(1, 3)]
+        run = sync_tickets({}, [make_page(tickets)], batch_size=2, request_limit=2)
+
+        self.assertIsNone(run.error)
+        self.assertEqual(len(run.event_requests), 2)
+        self.assertEqual(run.sleep_calls.call_count, 1)
+
+    def test_selected_audits_still_throttle(self):
+        tickets = [make_ticket(i, "2023-01-05T00:00:00Z") for i in range(1, 3)]
+        with patch.object(streams.Tickets, "sync_ticket_audits_and_comments", return_value=[([], [])]) as fetch:
+            run = sync_tickets({}, [make_page(tickets)], selected=("tickets", "ticket_audits"),
+                               batch_size=2, request_limit=2)
+
+        self.assertIsNone(run.error)
+        fetch.assert_called_once()
+        self.assertEqual(run.sleep_calls.call_count, 1)
 
 
 class TestExtractMetricEvents(unittest.TestCase):

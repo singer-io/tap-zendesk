@@ -282,8 +282,9 @@ class Tickets(PaginatedStream):
                 ticket_ids = []
                 # Write state after processing the batch.
                 singer.write_state(state)
-                counter += CONCURRENCY_LIMIT
-                throttle()
+                if comments_stream.is_selected() or audits_stream.is_selected():
+                    counter += CONCURRENCY_LIMIT
+                    throttle()
 
         # Check if there are any remaining ticket IDs after the loop.
         if ticket_ids:
