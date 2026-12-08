@@ -27,8 +27,10 @@ now uses the paginated replacements listed in Zendesk's
   Search runs in `updated` windows of `search_window_days` (optional, default `7`, fractions such
   as `0.5` allowed). Search returns at most 1,000 results per query, so when a window reaches the
   cap, or Search answers 422, the query restarts from the last ticket's `updated_at` (one second
-  later if that cannot move it). A Search sync starts 15 minutes before the bookmark, so tickets Search had not
-  indexed by the last sync are read again. After a Search sync the bookmark value is the latest ticket
+  later if that cannot move it, potentially skipping tickets beyond the cap at that second).
+  Search filters on `updated_at`, which can miss system-only updates recorded in
+  `generated_timestamp`. A Search sync starts 15 minutes before the bookmark to mitigate indexing
+  delays, but Zendesk does not guarantee that this covers every delay. After a Search sync the bookmark value is the latest ticket
   `updated_at`, stored under the same `generated_timestamp` key. Archived tickets' metrics,
   metric events, audits, comments and side conversations are synced as for any ticket. A
   connection whose bookmark is already newer than its archived tickets does not backfill them:
@@ -55,8 +57,8 @@ now uses the paginated replacements listed in Zendesk's
 
 ### Recurring full scans and large-account acceptance
 
-**Every sync scans all available pages of `users`, `organizations`, and `tickets`
-when those streams are selected or traversed for selected children.** These are
+**Every sync scans all available pages of `users` and `organizations` when selected
+or traversed for selected children. Ticket syncs using List Tickets do the same.** These are
 incremental outputs, not incremental API reads: bookmarks filter records locally
 after retrieval. An unchanged account still incurs the full list scan. A recent
 `start_date`, a later bookmark, or selecting only a child does not eliminate that
