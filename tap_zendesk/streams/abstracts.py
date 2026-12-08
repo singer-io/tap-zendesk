@@ -74,6 +74,11 @@ class Stream():
     # A 403 or 404 on these during discovery excludes them (and their child streams) from the
     # catalog rather than blocking connection creation.
     is_optional = False
+    # Streams reading an endpoint with no server-side start_time filter (the List APIs
+    # introduced in #201) sort newest-first instead and set this so that `process_records`
+    # stops (rather than merely skipping) on the first record older than the bookmark,
+    # since everything after it is guaranteed to be older too.
+    stop_on_old_record = False
 
     def __init__(self, client=None, config=None):
         self.client = client
@@ -293,17 +298,23 @@ class PaginatedStream(Stream):
             if self.replication_method == "INCREMENTAL":
                 replication_datetime = self.get_replication_datetime(record)
 
-                if replication_datetime >= bookmark_date:
-                    current_max_bookmark_date = max(
-                        current_max_bookmark_date, replication_datetime
-                    )
-                    if self.is_selected():
-                        self.count += 1
-                        yield (self.stream, record)
+                if replication_datetime < bookmark_date:
+                    # When sorted newest-first, every remaining record is older still,
+                    # so there is nothing left to gain from paging further.
+                    if self.stop_on_old_record:
+                        break
+                    continue
 
-                    for child in self.child_to_sync:
-                        yield from child.sync(state=state, parent_obj=record)
-                        self.emit_sub_stream_metrics(child)
+                current_max_bookmark_date = max(
+                    current_max_bookmark_date, replication_datetime
+                )
+                if self.is_selected():
+                    self.count += 1
+                    yield (self.stream, record)
+
+                for child in self.child_to_sync:
+                    yield from child.sync(state=state, parent_obj=record)
+                    self.emit_sub_stream_metrics(child)
             elif self.replication_method == "FULL_TABLE":
                 if self.is_selected():
                     self.count += 1

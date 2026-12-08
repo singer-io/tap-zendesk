@@ -34,6 +34,8 @@ def make_page_size_even(page_size):
 class Tickets(PaginatedStream):
     name = "tickets"
     replication_method = "INCREMENTAL"
+    # Keep the bookmark key and List timestamp source unchanged for consistent
+    # bookmarking and compatibility with existing connections' saved state.
     replication_key = "generated_timestamp"
     item_key = "tickets"
     endpoint = "tickets"
@@ -154,19 +156,19 @@ class Tickets(PaginatedStream):
         comments_stream = TicketComments(self.client, self.config)
         side_conversations_stream = SideConversations(self.client, self.config)
 
-        # Metric events keep their own `time` bookmark, which can differ from the
-        # tickets bookmark (e.g. a previous sync advanced one but failed before the other).
-        # An event is not expected after its ticket's generated_timestamp, so walking tickets
-        # from the earlier of the two bookmarks cannot skip events in that gap.
+        # Metric events keep their own `time` bookmark. Search walks from the earlier
+        # bookmark; List stops at the tickets bookmark even when events are further behind.
         events_selected = metric_events_stream.is_selected()
         events_bookmark = metric_events_stream.get_bookmark(state, metric_events_stream.name) if events_selected else bookmark
         max_event_time = events_bookmark
         traversal_floor = min(bookmark, events_bookmark)
 
         # List Tickets does not include archived tickets, so neither they nor their
-        # children are synced. Records are ordered by updated_at, which can differ from the
-        # generated_timestamp bookmark, so the order is never relied upon: both bookmarks are
-        # committed only after every page has been walked, never part way through.
+        # children are synced. List Tickets is requested newest-first by updated_at and the
+        # walk stops at the first ticket whose generated_timestamp predates the tickets bookmark.
+        # Search keeps its own ascending order and is not stopped early. The order still
+        # differs from the generated_timestamp bookmark, so both bookmarks are committed only
+        # after the walk ends, never part way through.
         # Metric events are not requested here, as Zendesk documents that sideload for a single
         # ticket only; they are fetched per ticket instead.
         # https://developer.zendesk.com/documentation/ticketing/using-the-zendesk-api/side_loading/#supported-endpoints
@@ -177,7 +179,7 @@ class Tickets(PaginatedStream):
             bookmark, events_bookmark, traversal_floor = (
                 moment - SEARCH_LOOKBACK for moment in (bookmark, events_bookmark, traversal_floor))
         tickets = sync_strategy(params={
-            'sort': 'updated_at',
+            'sort': '-updated_at',
             'include': 'metric_sets'
         })
 
@@ -228,11 +230,13 @@ class Tickets(PaginatedStream):
             else:
                 generated_timestamp_dt = datetime.fromtimestamp(ticket.get('generated_timestamp'), tz=timezone.utc).replace(tzinfo=pytz.UTC)
 
-            # The API doesn't filter by start_time, so filter client side.
+            # List's cutoff is the tickets bookmark, not the metric-event bookmark.
+            if not read_with_search and generated_timestamp_dt < bookmark:
+                break
             if generated_timestamp_dt < traversal_floor:
                 continue
 
-            # Tickets older than the tickets bookmark are only walked to reach events
+            # Search also walks tickets older than the tickets bookmark to reach events
             # that the event bookmark has not yet covered.
             sync_ticket = generated_timestamp_dt >= bookmark
 

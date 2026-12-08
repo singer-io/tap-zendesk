@@ -28,9 +28,11 @@ class Users(ParentChildBookmarkMixin, PaginatedStream):
         """
         bookmark_date = self.get_bookmark(state, self.name)
         current_max_bookmark_date = bookmark_date
-        # No start_time filter on this endpoint; sort ascending by the replication key
-        # and rely on client-side filtering below.
-        records = self.get_objects(params={'sort': 'updated_at'})
+        # No start_time filter on this endpoint; sort descending (newest-updated
+        # first) by the replication key and rely on client-side filtering below,
+        # stopping as soon as a record older than the bookmark is reached since
+        # everything after it is guaranteed to be older too.
+        records = self.get_objects(params={'sort': '-updated_at'})
 
         identities_stream = next(
             (child for child in self.child_to_sync if child.name == "user_identities"), None
@@ -43,7 +45,7 @@ class Users(ParentChildBookmarkMixin, PaginatedStream):
             replication_datetime = self.get_replication_datetime(record)
 
             if replication_datetime < bookmark_date:
-                continue
+                break
 
             current_max_bookmark_date = max(current_max_bookmark_date, replication_datetime)
             if self.is_selected():
