@@ -14,12 +14,25 @@ Zendesk is retiring the Incremental APIs for third-party integrations, so the ta
 now uses the paginated replacements listed in Zendesk's
 [announcement](https://support.zendesk.com/hc/en-us/articles/11249701485338-Announcing-end-of-availability-of-Incremental-APIs-for-third-party-developers).
 
-- **Archived tickets are not synced.** `tickets` uses
+- **Archived tickets need the Search API.** `tickets` uses
   [List Tickets](https://developer.zendesk.com/api-reference/ticketing/tickets/tickets/#list-tickets),
-  which excludes archived tickets (typically closed for about 120 days). Zendesk has no
-  non-incremental endpoint that includes them. Tickets, and their ticket metrics, metric
-  events, audits, comments and side conversations, are captured only while the ticket is
-  not yet archived, so a historical backfill of tickets older than that is incomplete.
+  which excludes archived tickets (closed for about 120 days, sometimes sooner). The tap picks the
+  source from the `tickets` bookmark:
+  - no bookmark (a first sync) or a bookmark at least 90 days old: all tickets updated since the
+    bookmark (or `start_date`) up to now are read with the
+    [Search API](https://developer.zendesk.com/api-reference/ticketing/ticket-management/search/),
+    and that sync uses Search only;
+  - any other sync: List Tickets only.
+
+  Search runs in `updated` windows of `search_window_days` (optional, default `7`, fractions such
+  as `0.5` allowed). Search returns at most 1,000 results per query, so when a window reaches the
+  cap, or Search answers 422, the query restarts from the last ticket's `updated_at` (one second
+  later if that cannot move it). A Search sync starts 15 minutes before the bookmark, so tickets Search had not
+  indexed by the last sync are read again. After a Search sync the bookmark value is the latest ticket
+  `updated_at`, stored under the same `generated_timestamp` key. Archived tickets' metrics,
+  metric events, audits, comments and side conversations are synced as for any ticket. A
+  connection whose bookmark is already newer than its archived tickets does not backfill them:
+  reset the `tickets` state or run a full resync.
 - **`ticket_metric_events`** is fetched per ticket with
   `GET /api/v2/tickets/{id}?include=metric_events`, because Zendesk documents that
   sideload for a single ticket only, instead of the retired incremental endpoint. This
@@ -47,7 +60,8 @@ when those streams are selected or traversed for selected children.** These are
 incremental outputs, not incremental API reads: bookmarks filter records locally
 after retrieval. An unchanged account still incurs the full list scan. A recent
 `start_date`, a later bookmark, or selecting only a child does not eliminate that
-parent scan. Tickets here means the non-archived tickets visible to the credentials.
+parent scan. Tickets here means the non-archived tickets visible to the credentials; archived
+tickets are read with the Search API when the tickets bookmark is missing or at least 90 days old.
 
 The [List Users](https://developer.zendesk.com/api-reference/ticketing/users/users/#list-users),
 [List Organizations](https://developer.zendesk.com/api-reference/ticketing/organizations/organizations/#list-organizations),
@@ -121,7 +135,7 @@ this migration for a large account:
    retries; avoid overlapping runs. If a full scan cannot fit, do not represent
    this migration as meeting the customer's freshness requirement.
 5. Obtain explicit customer acceptance of recurring full-account scans, measured
-   runtime/API usage, replay behavior, and the archived-ticket limitation above.
+   runtime/API usage, replay behavior, and the archived-ticket behavior above.
    If delta reads are required, confirm an eligible alternative with Zendesk and
    validate it separately before deployment; this tap has no delta fallback.
 
@@ -152,6 +166,8 @@ OAuth is the default authentication method for `tap-zendesk`. To use OAuth, you 
 }
 ```
 - `request_timeout` (integer, `300`): It is the time for which request should wait to get response. It is an optional parameter and default request_timeout is 300 seconds.
+- `disable_archived_tickets` (boolean, `false`): When `true`, tickets are always read with List Tickets and archived tickets are not synced. It is an optional parameter.
+- `search_window_days` (number, `7`): Length in days of each Search window used to read archived tickets. It is an optional parameter and accepts fractions such as `0.5`.
 ### Using API Tokens
 
 For a simplified, but less granular setup, you can use the API Token authentication which can be generated from the Zendesk Admin page. See https://support.zendesk.com/hc/en-us/articles/226022787-Generating-a-new-API-token- for more details about generating an API Token. You'll then be able to use the admins's `email` and the generated `api_token` to authenticate.
@@ -167,5 +183,7 @@ For a simplified, but less granular setup, you can use the API Token authenticat
 }
 ```
 - `request_timeout` (integer, `300`):It is the time for which request should wait to get response. It is an optional parameter and default request_timeout is 300 seconds.
+- `disable_archived_tickets` (boolean, `false`): When `true`, tickets are always read with List Tickets and archived tickets are not synced. It is an optional parameter.
+- `search_window_days` (number, `7`): Length in days of each Search window used to read archived tickets. It is an optional parameter and accepts fractions such as `0.5`.
 
 Copyright &copy; 2018 Stitch

@@ -1,6 +1,7 @@
 import asyncio
 import time
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
+from functools import partial
 from typing import Dict
 
 import pytz
@@ -17,6 +18,17 @@ from tap_zendesk.streams.ticket_audits import TicketAudits
 from tap_zendesk.streams.ticket_comments import TicketComments
 from tap_zendesk.streams.ticket_metric_events import TicketMetricEvents
 from tap_zendesk.streams.ticket_metrics import TicketMetrics
+
+SEARCH_STEP_DAYS = 7
+# An account with no ticket updated within this age keeps an old bookmark, so each sync stays on Search
+SEARCH_BOOKMARK_AGE_DAYS = 90
+# Search can lag behind recent updates, so a Search sync starts this far before the bookmark
+SEARCH_LOOKBACK = timedelta(minutes=15)
+
+
+def make_page_size_even(page_size):
+    """Return `page_size`, plus one when it is odd (7 becomes 8, 100 stays 100)."""
+    return page_size + 1 if page_size % 2 else page_size
 
 
 class Tickets(PaginatedStream):
@@ -46,6 +58,91 @@ class Tickets(PaginatedStream):
                     ticket['metric_set'] = metric_sets[ticket['id']]
                 yield ticket
 
+    def get_search_window(self):
+        """Length of one Search window from `search_window_days`, which can be a fraction of a day."""
+        try:
+            window = timedelta(days=float(self.config.get('search_window_days') or SEARCH_STEP_DAYS))
+        except (TypeError, ValueError, OverflowError):
+            window = timedelta(0)  # an invalid value uses the default window
+        return window if window > timedelta(0) else timedelta(days=SEARCH_STEP_DAYS)
+
+    def decide_sync_strategy(self, state, bookmark, traversal_floor):
+        """Return the method that reads tickets: Search for a first sync or an old bookmark, else List Tickets."""
+        if self.config.get('disable_archived_tickets') is True:  # any other value uses the default
+            LOGGER.info("disable_archived_tickets is set: using List Tickets API")
+            return self.get_objects
+
+        now = datetime.now(tz=timezone.utc)
+        # The bookmark is seeded with start_date before sync(), so a bookmark equal to it is a first sync
+        start_date = utils.strptime_with_tz(self.config['start_date'])
+        is_first_sync = bookmark == start_date
+
+        if is_first_sync or bookmark <= now - timedelta(days=SEARCH_BOOKMARK_AGE_DAYS):
+            # The lookback never goes before start_date, but a floor already before it is kept
+            search_start = max(traversal_floor - SEARCH_LOOKBACK, min(traversal_floor, start_date))
+            LOGGER.info("Using Search API to fetch tickets updated since %s in windows of %s",
+                        search_start.isoformat(), self.get_search_window())
+            return partial(self.get_objects_search, start=search_start, end=now)
+
+        LOGGER.info("Using List Tickets API for bookmark %s", bookmark.isoformat())
+        return self.get_objects
+
+    def get_objects_search(self, start, end, **kwargs):
+        """Yield every ticket updated in [start, end) from Search, restarting a query that reaches the cap."""
+        window_start = start.astimezone(timezone.utc)
+        end = end.astimezone(timezone.utc)
+        window_length = self.get_search_window()
+        emitted_ids = set()
+        emitted_timestamp = None
+
+        while window_start < end:
+            window_end = min(window_start + window_length, end)
+            query_start = window_start
+
+            while query_start < window_end:
+                LOGGER.info("Searching tickets updated between %s and %s", query_start.isoformat(), window_end.isoformat())
+                query = (f"type:ticket updated>={query_start.strftime(START_DATE_FORMAT)} "
+                         f"updated<{window_end.strftime(START_DATE_FORMAT)}")
+
+                pages = http.get_search_results(
+                    subdomain=self.config['subdomain'],
+                    access_token=http.get_credential(self.config),
+                    request_timeout=self.request_timeout,
+                    query=query, page_size=make_page_size_even(self.page_size),
+                    include='tickets(metric_sets)')
+
+                record_count, last_updated_at, cap_reached = 0, None, False
+                for page in pages:
+                    cap_reached = cap_reached or bool(page.get(http.SEARCH_CAP_REACHED))
+                    for ticket in page.get('results') or []:
+                        record_count += 1
+                        last_updated_at = ticket['updated_at']
+                        if ticket['updated_at'] != emitted_timestamp:
+                            emitted_ids.clear()
+                            emitted_timestamp = ticket['updated_at']
+                        if ticket['id'] not in emitted_ids:
+                            emitted_ids.add(ticket['id'])
+                            yield ticket
+
+                # Exactly 1,000 results may have been cut off, so only fewer than 1,000 completes the window
+                if not cap_reached and record_count < http.SEARCH_RESULT_CAP:
+                    break
+
+                last_updated = utils.strptime_with_tz(last_updated_at) if last_updated_at else query_start
+                # Search filters in whole seconds, so tickets past the cap in one second cannot be queried apart
+                if last_updated == query_start:
+                    LOGGER.warning("Search returned %s tickets updated at %s: tickets past the limit in that second "
+                                   "cannot be queried and are skipped", http.SEARCH_RESULT_CAP, query_start.isoformat())
+                    query_start += timedelta(seconds=1)
+                    emitted_ids.clear()
+                    emitted_timestamp = None
+                else:
+                    query_start = last_updated
+
+            window_start = window_end
+            emitted_ids.clear()
+            emitted_timestamp = None
+
     def sync(self, state, parent_obj: Dict = None): #pylint: disable=too-many-statements,too-many-nested-blocks
 
         bookmark = self.get_bookmark(state, self.name)
@@ -73,7 +170,13 @@ class Tickets(PaginatedStream):
         # Metric events are not requested here, as Zendesk documents that sideload for a single
         # ticket only; they are fetched per ticket instead.
         # https://developer.zendesk.com/documentation/ticketing/using-the-zendesk-api/side_loading/#supported-endpoints
-        tickets = self.get_objects(params={
+        sync_strategy = self.decide_sync_strategy(state, bookmark, traversal_floor)
+        read_with_search = sync_strategy != self.get_objects
+        if read_with_search:
+            # Tickets inside the lookback were synced before and are read again
+            bookmark, events_bookmark, traversal_floor = (
+                moment - SEARCH_LOOKBACK for moment in (bookmark, events_bookmark, traversal_floor))
+        tickets = sync_strategy(params={
             'sort': 'updated_at',
             'include': 'metric_sets'
         })
@@ -119,7 +222,11 @@ class Tickets(PaginatedStream):
         for ticket in tickets:
             zendesk_metrics.capture('ticket')
 
-            generated_timestamp_dt = datetime.fromtimestamp(ticket.get('generated_timestamp'), tz=timezone.utc).replace(tzinfo=pytz.UTC)
+            # Search tickets are bookmarked on updated_at, List Tickets on generated_timestamp
+            if read_with_search:
+                generated_timestamp_dt = utils.strptime_with_tz(ticket['updated_at'])
+            else:
+                generated_timestamp_dt = datetime.fromtimestamp(ticket.get('generated_timestamp'), tz=timezone.utc).replace(tzinfo=pytz.UTC)
 
             # The API doesn't filter by start_time, so filter client side.
             if generated_timestamp_dt < traversal_floor:
@@ -192,6 +299,8 @@ class Tickets(PaginatedStream):
 
         # Commit the bookmarks only once everything was fetched. Neither is ordered like the
         # cursor, so advancing mid-run could skip older records if the sync is interrupted.
+        LOGGER.info("Tickets bookmark set to %s from the ticket %s", max_generated_timestamp.isoformat(),
+                    'updated_at' if read_with_search else 'generated_timestamp')
         self.update_bookmark(state, self.name, utils.strftime(max_generated_timestamp))
         if events_selected:
             self.update_bookmark(state, metric_events_stream.name,

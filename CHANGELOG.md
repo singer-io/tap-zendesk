@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.12.0
+  * Sync archived tickets using the Search API [#208](https://github.com/singer-io/tap-zendesk/pull/208)
+  * Add `search_window_days` and `disable_archived_tickets` config options [#208](https://github.com/singer-io/tap-zendesk/pull/208)
+
 ## 2.11.1
   * Discovery no longer fails when an optional stream answers 404 because its feature is not enabled for the account; the stream is excluded from the catalog with a warning. A 404 on an essential stream still fails discovery.
   * Streams that depend on a plan tier or add-on (skills-based routing, business hours, audit logs, satisfaction reasons, side conversations, ticket skips, workspaces, trigger revisions, Twitter handles) are now optional.

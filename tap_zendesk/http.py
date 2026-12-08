@@ -2,7 +2,7 @@ import base64
 import re
 from time import sleep
 from asyncio import sleep as async_sleep
-from urllib.parse import urlsplit
+from urllib.parse import urlsplit, urljoin
 import backoff
 import requests
 import singer
@@ -13,10 +13,14 @@ from tap_zendesk.exceptions import (
     ERROR_CODE_EXCEPTION_MAPPING,
     ZendeskError,
     ZendeskBackoffError,
+    ZendeskUnprocessableEntityError,
 )
 
 
 LOGGER = singer.get_logger()
+SEARCH_RESULT_CAP = 1000
+SEARCH_MAX_PAGE_SIZE = 100
+SEARCH_CAP_REACHED = 'search_cap_reached'
 # Default wait time for 429 and 5xx error
 DEFAULT_WAIT = 60
 # Default wait time for backoff for conflict error
@@ -199,6 +203,54 @@ def get_cursor_based(url, access_token, request_timeout, page_size, cursor=None,
             raise ValueError("Repeated 'after_cursor' while 'has_more' is true.")
         seen_cursors.add(next_cursor)
         params['page[after]'] = next_cursor
+
+def get_search_results(subdomain, access_token, request_timeout, query, page_size=100, include=None):
+    """Yield the pages of one Search query; the last page carries SEARCH_CAP_REACHED when the cap was hit."""
+    base_url = BASE_URL.format(subdomain=validate_subdomain(subdomain))
+    url = urljoin(base_url, 'search.json')
+    headers = build_headers(access_token=access_token)
+    params = {
+        'query': query,
+        'per_page': min(page_size, SEARCH_MAX_PAGE_SIZE),
+        'sort_by': 'updated_at',
+        'sort_order': 'asc',
+    }
+    if include:
+        params['include'] = include
+    next_url = url
+    fetched = 0
+    seen_urls = {url}
+    while next_url:
+        validate_url(next_url, url)
+        is_first_page = next_url == url
+        try:
+            response = call_api(
+                next_url,
+                request_timeout,
+                params=params if is_first_page else None,
+                headers=headers,
+            )
+        except ZendeskUnprocessableEntityError:
+            # A 422 on a later page means the result cap was passed
+            if is_first_page:
+                raise
+            LOGGER.info("Search answered 422 after %s results: result cap reached", fetched)
+            yield {'results': [], SEARCH_CAP_REACHED: True}
+            return
+        response_json = response.json()
+        results = response_json.get('results') or []
+        fetched += len(results)
+        if fetched >= SEARCH_RESULT_CAP:
+            response_json[SEARCH_CAP_REACHED] = True
+        yield response_json
+        if fetched >= SEARCH_RESULT_CAP or not results:
+            return
+        next_url = response_json.get('next_page')
+        if next_url in seen_urls:
+            raise ValueError("Repeated 'next_page' while paginating search results.")
+        seen_urls.add(next_url)
+        params = None
+
 
 def get_offset_based(url, access_token, request_timeout, page_size, **kwargs):
     """
