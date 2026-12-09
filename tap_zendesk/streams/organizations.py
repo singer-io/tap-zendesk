@@ -15,6 +15,11 @@ class Organizations(PaginatedStream):
     stop_on_old_record = True
 
     def update_params(self, **kwargs):
+        """
+        GET /api/v2/organizations has no start_time filter, unlike the deprecated
+        incremental endpoint. Sort ascending by the replication key and rely on
+        client-side bookmark filtering (handled by `process_records`) instead.
+        """
         self.params = {'sort': '-updated_at'}
 
     def _add_custom_fields(self, schema):
