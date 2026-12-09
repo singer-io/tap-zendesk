@@ -37,19 +37,13 @@ now uses the paginated replacements listed in Zendesk's
   `GET /api/v2/tickets/{id}?include=metric_events`, because Zendesk documents that
   sideload for a single ticket only, instead of the retired incremental endpoint. This
   costs about one extra request per ticket (batched like audits). It keeps its own `time`
-  bookmark, so existing state works unchanged. Search walks from the earlier of the
-  `tickets` and `ticket_metric_events` bookmarks. List Tickets stops at the `tickets`
-  bookmark even when the event bookmark is older, so events attached to tickets beyond
-  that cutoff are not fetched. Events at the bookmark boundary may be replayed; upsert by `id`.
-- **Bookmarks are saved only after the ticket walk ends.** List Tickets is requested
-  newest-first by `updated_at`, while the `tickets` bookmark and filter remain
-  `generated_timestamp`; the walk stops at the first ticket whose `generated_timestamp`
-  is older than the bookmark. A ticket whose `generated_timestamp` moved past the
-  bookmark through a system update without changing `updated_at` is synced only if it
-  is listed before that stop point. Because the order differs from the bookmark, a
-  bookmark saved part way through could skip tickets after an interruption, so an
-  interrupted sync starts the ticket walk again, and records may be replayed. Search's
-  query and ascending sort are unchanged.
+  bookmark, so existing state works unchanged. When the `tickets` and
+  `ticket_metric_events` bookmarks differ, tickets are walked from the earlier one so no
+  events are skipped. Events at the bookmark boundary may be replayed; upsert by `id`.
+- **Bookmarks are saved only after every ticket page has been read.** List Tickets is
+  ordered by `updated_at` while the `tickets` bookmark is `generated_timestamp`, so a
+  bookmark saved part way through could skip tickets after an interruption. An
+  interrupted sync therefore starts the ticket walk again, and records may be replayed.
 - **Both authentication methods work for every stream.** OAuth (`access_token`) is sent
   as a Bearer token and email + `api_token` as Basic authentication.
 - **`incremental_ticket_events` is removed.** Zendesk recommends ticket audits instead;
@@ -59,26 +53,23 @@ now uses the paginated replacements listed in Zendesk's
 - Cursor pagination now fails with an error if Zendesk reports more pages but returns a
   missing or repeated cursor, instead of looping forever.
 
-### Incremental list reads and large-account acceptance
+### Recurring full scans and large-account acceptance
 
-`users`, `organizations`, and the List Tickets path sort by `updated_at` descending.
-The tap filters on each stream's existing bookmark field (`updated_at` for users and
-organizations, `generated_timestamp` for tickets) and stops cursor pagination at the
-first record older than the bookmark. This avoids reading older pages on an unchanged account, but still
-fetches the page containing the bookmark boundary. If all records are newer than the
-bookmark (or the bookmark is before the oldest record), the endpoint is traversed to
-the end. Tickets here means the non-archived tickets visible to the credentials;
-archived tickets are read with the Search API when the tickets bookmark is missing or
-at least 90 days old.
+**Every sync scans all available pages of `users`, `organizations`, and `tickets`
+when those streams are selected or traversed for selected children.** These are
+incremental outputs, not incremental API reads: bookmarks filter records locally
+after retrieval. An unchanged account still incurs the full list scan. A recent
+`start_date`, a later bookmark, or selecting only a child does not eliminate that
+parent scan. Tickets here means the non-archived tickets visible to the credentials; archived
+tickets are read with the Search API when the tickets bookmark is missing or at least 90 days old.
 
 The [List Users](https://developer.zendesk.com/api-reference/ticketing/users/users/#list-users),
 [List Organizations](https://developer.zendesk.com/api-reference/ticketing/organizations/organizations/#list-organizations),
 and [List Tickets](https://developer.zendesk.com/api-reference/ticketing/tickets/tickets/#list-tickets)
-calls used by this tap do not supply a server-side bookmark/date filter. Descending
-sorting and client-side early termination reduce pagination work; they do not make
-the APIs delta endpoints or avoid fetching records newer than the bookmark. This
-migration does not provide a delta-read replacement for the retired Incremental APIs.
-This is not a claim that Zendesk has no other APIs:
+calls used by this tap do not supply a server-side bookmark/date filter.
+Sorting by `updated_at` and checking cursor progress do not restrict retrieval to
+changed records. This migration does not provide a delta-read replacement for the
+retired Incremental APIs. This is not a claim that Zendesk has no other APIs:
 [Search and Search Export](https://developer.zendesk.com/api-reference/ticketing/ticket-management/search/)
 are different interfaces, with search-indexing delays and their own limits; they
 are not implemented or validated as equivalent delta sources by this tap.
@@ -86,19 +77,16 @@ are not implemented or validated as equivalent delta sources by this tap.
 #### Request and runtime budget
 
 With page size `P` (default **100**; these list endpoints support at most 100 records
-per page), budget approximately `max(1, ceil((U + 1) / P))` list requests **per stream,
-per sync**, where `U` is the number of records at or newer than the traversal bookmark.
-The extra record accounts for the page containing the first older record; if no older
-record exists, the scan runs to the end of the endpoint. Sum this across parent streams
-being traversed. Empty/final pages, discovery, retries, other streams, and child
-requests can add to this estimate. The table below is the upper bound when all available
-records are at or newer than the bookmark and the endpoint must be fully traversed.
+per page), budget approximately `max(1, ceil(N / P))` list requests **per stream,
+per sync**, where `N` is the number of records available from that endpoint.
+Sum this across the parent streams being traversed. Empty/final pages, discovery,
+retries, other streams, and child requests can add to this estimate.
 
-| Available records in one parent stream | Upper-bound list requests per sync at page size 100 |
+| Available records in one parent stream | List requests per sync at page size 100 |
 | --- | --- |
-| 10,000 | 101 |
-| 100,000 | 1,001 |
-| 1,000,000 | 10,001 |
+| 10,000 | 100 |
+| 100,000 | 1,000 |
+| 1,000,000 | 10,000 |
 
 Parent pages are fetched sequentially. For planning, a lower-bound estimate is
 `max(list_requests * average_page_latency_seconds, 60 * list_requests / available_requests_per_minute)`.
@@ -121,11 +109,19 @@ idempotent downstream upserts, not persisted mid-scan cursor resumption.
 
 #### Validation and customer acceptance
 
-The offline tests in `test/unittests/test_ticket_migration.py` currently assert the
-previous ascending full-scan behavior; they do not validate the descending early-stop
-behavior described above. Their expectations need to be updated separately.
-Mocked pagination checks do not establish live Zendesk throughput, rate-limit capacity,
-or large-account production readiness. Before accepting
+The offline regression tests in `test/unittests/test_ticket_migration.py` validate
+the request-count model against simulated HTTP responses for **10,001 records
+(101 pages at the default page size) for each of the three parent streams**. They
+check repeated scans with all records older than the bookmark, a qualifying record
+on the final page, bookmark-boundary replay on the next unchanged sync, and empty
+and exact-page-size datasets:
+
+```sh
+python -m pytest -q test/unittests/test_ticket_migration.py -k TestFullAccountScans
+```
+
+These tests validate pagination/filtering behavior, **not live Zendesk throughput,
+rate-limit capacity, or large-account production readiness**. Before accepting
 this migration for a large account:
 
 1. Run a representative initial sync and at least one unchanged follow-up sync
@@ -136,10 +132,10 @@ this migration for a large account:
 3. Exercise interruption/restart and verify that replayed records are upserted
    safely and that a complete scan fits the operational window.
 4. Agree on a sync interval and API budget with headroom for account growth and
-   retries; avoid overlapping runs. If a scan cannot fit, do not represent this
-   migration as meeting the customer's freshness requirement.
-5. Obtain explicit customer acceptance of measured runtime/API usage, replay behavior,
-   and the archived-ticket behavior above.
+   retries; avoid overlapping runs. If a full scan cannot fit, do not represent
+   this migration as meeting the customer's freshness requirement.
+5. Obtain explicit customer acceptance of recurring full-account scans, measured
+   runtime/API usage, replay behavior, and the archived-ticket behavior above.
    If delta reads are required, confirm an eligible alternative with Zendesk and
    validate it separately before deployment; this tap has no delta fallback.
 
