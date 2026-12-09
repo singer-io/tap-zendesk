@@ -74,10 +74,6 @@ class Stream():
     # A 403 or 404 on these during discovery excludes them (and their child streams) from the
     # catalog rather than blocking connection creation.
     is_optional = False
-    # Streams reading an endpoint with no server-side start_time filter (the List APIs
-    # introduced in #201) sort newest-first instead and set this so that `process_records`
-    # stops (rather than merely skipping) on the first record older than the bookmark,
-    # since everything after it is guaranteed to be older too.
     stop_on_old_record = False
 
     def __init__(self, client=None, config=None):
@@ -299,8 +295,6 @@ class PaginatedStream(Stream):
                 replication_datetime = self.get_replication_datetime(record)
 
                 if replication_datetime < bookmark_date:
-                    # When sorted newest-first, every remaining record is older still,
-                    # so there is nothing left to gain from paging further.
                     if self.stop_on_old_record:
                         break
                     continue

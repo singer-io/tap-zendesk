@@ -12,18 +12,9 @@ class Organizations(PaginatedStream):
     endpoint = 'organizations'
     item_key = 'organizations'
     pagination_type = "cursor"
-    # No server-side start_time filter on this endpoint (see update_params below), so
-    # sorting newest-first lets `process_records` stop as soon as it reaches a record
-    # older than the bookmark instead of paging through the entire history every sync.
     stop_on_old_record = True
 
     def update_params(self, **kwargs):
-        """
-        GET /api/v2/organizations has no start_time filter, unlike the deprecated
-        incremental endpoint. Sort descending (newest-updated first) by the
-        replication key and rely on client-side bookmark filtering (handled by
-        `process_records`) instead, stopping once older records are reached.
-        """
         self.params = {'sort': '-updated_at'}
 
     def _add_custom_fields(self, schema):
