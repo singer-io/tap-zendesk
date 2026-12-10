@@ -159,6 +159,111 @@ class TestTicketAuditsAttributes(unittest.TestCase):
         self.assertEqual(out["metadata"]["parent_audit_id"], "42")
 
 
+class TestTicketAuditsEmailCcAttributes(unittest.TestCase):
+    """ Email/CC attributes returned for email-channel audits must not be dropped. """
+
+    EMAIL_AUDIT = {
+        "id": 59333266420635,
+        "ticket_id": 151421,
+        "author_id": 56984121552411,
+        "metadata": {
+            "system": {
+                "message_id": "<553e1463@prdexsrv21.erieinsurance.com>",
+                "email_id": "01M8HH83R888Y06KQ2478ANEXP",
+                "ip_address": "10.156.5.44",
+                "raw_email_identifier": "25906955/e4fc6e4d.eml",
+                "json_email_identifier": "25906955/e4fc6e4d.json",
+                "eml_redacted": False,
+            },
+            "custom": {},
+            "flags": [21],
+            "flags_options": {"21": {"trusted": False}},
+            "trusted": False,
+            "suspension_type_id": None,
+        },
+        "events": [
+            {"id": 59333266421915, "type": "EmailCcChange",
+             "previous_email_ccs": [],
+             "current_email_ccs": ["customercare_np_test@erieinsurance.com"]},
+            {"id": 59333266421916, "type": "Comment",
+             "via": {"channel": "email", "source": {
+                 "from": {"address": "a@example.com", "name": "A"},
+                 "to": {"name": "Support", "address": "s@example.com",
+                        "email_ccs": [538042456638]},
+                 "rel": None}}},
+        ],
+        "via": {
+            "channel": "email",
+            "source": {
+                "from": {"address": "a@example.com", "name": "A",
+                         "original_recipients": ["a@example.com", "b@example.com"]},
+                "to": {"name": "Support", "address": "s@example.com",
+                       "email_ccs": [538042456638]},
+                "rel": None,
+            },
+        },
+    }
+
+    def test_email_audit_is_unchanged(self):
+        record = dict(self.EMAIL_AUDIT, created_at="2026-11-28T16:54:08Z")
+        out = transform(record)
+        self.assertEqual(out.pop("created_at"), "2026-11-28T16:54:08.000000Z")
+        record.pop("created_at")
+        self.assertEqual(out, record)
+
+    def test_no_field_is_reported_as_removed(self):
+        with Transformer() as transformer:
+            transformer.transform(self.EMAIL_AUDIT, load_schema("ticket_audits.json"))
+            self.assertEqual(transformer.removed, set())
+
+    def test_metadata_system_email_fields(self):
+        system = transform(self.EMAIL_AUDIT)["metadata"]["system"]
+        self.assertEqual(system["email_id"], "01M8HH83R888Y06KQ2478ANEXP")
+        self.assertIs(system["eml_redacted"], False)
+
+    def test_metadata_flags_options_and_suspension_type(self):
+        metadata = transform(self.EMAIL_AUDIT)["metadata"]
+        self.assertEqual(metadata["flags_options"], {"21": {"trusted": False}})
+        self.assertIn("suspension_type_id", metadata)
+        self.assertIsNone(metadata["suspension_type_id"])
+
+    def test_suspension_type_id_integer(self):
+        record = {"id": 1, "metadata": {"suspension_type_id": 7}}
+        self.assertEqual(transform(record)["metadata"]["suspension_type_id"], 7)
+
+    def test_via_source_to_email_ccs(self):
+        out = transform(self.EMAIL_AUDIT)
+        self.assertEqual(out["via"]["source"]["to"]["email_ccs"], [538042456638])
+        event_via = out["events"][1]["via"]
+        self.assertEqual(event_via["source"]["to"]["email_ccs"], [538042456638])
+
+    def test_email_cc_change_event(self):
+        event = transform(self.EMAIL_AUDIT)["events"][0]
+        self.assertEqual(event["previous_email_ccs"], [])
+        self.assertEqual(event["current_email_ccs"],
+                         ["customercare_np_test@erieinsurance.com"])
+
+    def test_new_fields_survive_catalog_round_trip(self):
+        schema = Schema.from_dict(load_schema("ticket_audits.json")).to_dict()
+        with Transformer() as transformer:
+            out = transformer.transform(self.EMAIL_AUDIT, schema)
+            self.assertEqual(transformer.removed, set())
+        self.assertEqual(out["events"][0]["current_email_ccs"],
+                         ["customercare_np_test@erieinsurance.com"])
+
+    def test_ticket_comments_keep_shared_email_fields(self):
+        # Comments share the metadata/via schemas with audits.
+        record = {"id": 1,
+                  "metadata": self.EMAIL_AUDIT["metadata"],
+                  "via": self.EMAIL_AUDIT["via"]}
+        with Transformer() as transformer:
+            out = transformer.transform(
+                record, resolve_refs(load_schema("ticket_comments.json")))
+            self.assertEqual(transformer.removed, set())
+        self.assertEqual(out["metadata"], record["metadata"])
+        self.assertEqual(out["via"]["source"]["to"]["email_ccs"], [538042456638])
+
+
 def resolve_refs(schema):
     """ Inline `shared/*.json` `$ref`s the way the tap's discovery does. """
     def walk(node):
