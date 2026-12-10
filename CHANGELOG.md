@@ -1,5 +1,8 @@
 # Changelog
 
+## 2.12.1
+  * Prevent future-dated `ticket_metric_events` from advancing the bookmark beyond the sync start while continuing to emit those events. Existing affected bookmarks must be reset to recover skipped records.
+
 ## 2.12.0
   * Sync archived tickets using the Search API [#208](https://github.com/singer-io/tap-zendesk/pull/208)
   * Add `search_window_days` and `disable_archived_tickets` config options [#208](https://github.com/singer-io/tap-zendesk/pull/208)
