@@ -123,6 +123,80 @@ def sync_tickets(state, pages, events=None, selected=("tickets", "ticket_metric_
 class TestMetricEventBookmarks(unittest.TestCase):
     """The event bookmark must be honoured independently of the tickets bookmark."""
 
+    def test_future_events_are_emitted_without_advancing_the_bookmark(self):
+        state = {"bookmarks": {
+            "tickets": {"generated_timestamp": "2023-01-03T00:00:00Z"},
+            "ticket_metric_events": {"time": "2023-01-03T00:00:00Z"},
+        }}
+        response = events_response("2023-01-05T18:00:00Z", "2023-01-05T06:30:00Z")
+        response["metric_events"]["reply_time"][0]["type"] = "breach"
+        with patch("tap_zendesk.streams.tickets.datetime", wraps=datetime) as clock:
+            clock.now.return_value = datetime(2023, 1, 5, 7, tzinfo=timezone.utc)
+            run = sync_tickets(
+                state, [make_page([make_ticket(1, "2023-01-05T06:00:00Z")])],
+                events={1: response})
+
+        self.assertIsNone(run.error)
+        self.assertEqual([e["time"] for e in run.emitted("ticket_metric_events")],
+                         ["2023-01-05T18:00:00Z", "2023-01-05T06:30:00Z"])
+        self.assertEqual(state["bookmarks"]["ticket_metric_events"]["time"], "2023-01-05T06:30:00Z")
+
+        with patch("tap_zendesk.streams.tickets.datetime", wraps=datetime) as clock:
+            clock.now.return_value = datetime(2023, 1, 5, 9, tzinfo=timezone.utc)
+            followup = sync_tickets(
+                state, [make_page([make_ticket(2, "2023-01-05T08:30:00Z")])],
+                events={2: events_response("2023-01-05T08:00:00Z")})
+
+        self.assertIsNone(followup.error)
+        self.assertEqual([e["time"] for e in followup.emitted("ticket_metric_events")],
+                         ["2023-01-05T08:00:00Z"])
+        self.assertEqual(state["bookmarks"]["ticket_metric_events"]["time"], "2023-01-05T08:00:00Z")
+
+    def test_future_only_event_keeps_existing_bookmark(self):
+        state = {"bookmarks": {
+            "tickets": {"generated_timestamp": "2023-01-03T00:00:00Z"},
+            "ticket_metric_events": {"time": "2023-01-03T00:00:00Z"},
+        }}
+        with patch("tap_zendesk.streams.tickets.datetime", wraps=datetime) as clock:
+            clock.now.return_value = datetime(2023, 1, 5, 7, tzinfo=timezone.utc)
+            run = sync_tickets(
+                state, [make_page([make_ticket(1, "2023-01-05T06:00:00Z")])],
+                events={1: events_response("2023-01-05T18:00:00Z")})
+
+        self.assertIsNone(run.error)
+        self.assertEqual(len(run.emitted("ticket_metric_events")), 1)
+        self.assertEqual(state["bookmarks"]["ticket_metric_events"]["time"], "2023-01-03T00:00:00Z")
+
+    def test_bookmark_cutoff_is_fixed_at_sync_start_and_includes_boundary(self):
+        state = {"bookmarks": {
+            "tickets": {"generated_timestamp": "2023-01-03T00:00:00Z"},
+            "ticket_metric_events": {"time": "2023-01-03T00:00:00Z"},
+        }}
+        with patch("tap_zendesk.streams.tickets.datetime", wraps=datetime) as clock:
+            clock.now.side_effect = [datetime(2023, 1, 5, 7, tzinfo=timezone.utc),
+                                     datetime(2023, 1, 5, 8, tzinfo=timezone.utc)]
+            run = sync_tickets(
+                state, [make_page([make_ticket(1, "2023-01-05T06:00:00Z")])],
+                events={1: events_response("2023-01-05T07:00:01Z", "2023-01-05T07:00:00Z")})
+
+        self.assertIsNone(run.error)
+        self.assertEqual(len(run.emitted("ticket_metric_events")), 2)
+        self.assertEqual(state["bookmarks"]["ticket_metric_events"]["time"], "2023-01-05T07:00:00Z")
+
+    def test_existing_future_bookmark_is_retained_and_warned(self):
+        state = {"bookmarks": {
+            "tickets": {"generated_timestamp": "2023-01-03T00:00:00Z"},
+            "ticket_metric_events": {"time": "2023-01-07T18:00:00Z"},
+        }}
+        with patch("tap_zendesk.streams.tickets.datetime", wraps=datetime) as clock:
+            clock.now.return_value = datetime(2023, 1, 5, 7, tzinfo=timezone.utc)
+            with self.assertLogs(level="WARNING") as logs:
+                run = sync_tickets(state, [make_page([])])
+
+        self.assertIsNone(run.error)
+        self.assertEqual(state["bookmarks"]["ticket_metric_events"]["time"], "2023-01-07T18:00:00Z")
+        self.assertTrue(any("ticket_metric_events bookmark is in the future" in message for message in logs.output))
+
     def test_event_bookmark_behind_ticket_bookmark_does_not_skip_events(self):
         state = {"bookmarks": {
             "tickets": {"generated_timestamp": "2023-01-10T00:00:00Z"},

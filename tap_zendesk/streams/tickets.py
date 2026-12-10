@@ -145,6 +145,7 @@ class Tickets(PaginatedStream):
 
     def sync(self, state, parent_obj: Dict = None): #pylint: disable=too-many-statements,too-many-nested-blocks
 
+        sync_started_at = datetime.now(tz=timezone.utc)
         bookmark = self.get_bookmark(state, self.name)
         max_generated_timestamp = bookmark
 
@@ -156,10 +157,12 @@ class Tickets(PaginatedStream):
 
         # Metric events keep their own `time` bookmark, which can differ from the
         # tickets bookmark (e.g. a previous sync advanced one but failed before the other).
-        # An event is not expected after its ticket's generated_timestamp, so walking tickets
-        # from the earlier of the two bookmarks cannot skip events in that gap.
+        # Walk tickets from the earlier bookmark to revisit events when their state is behind.
         events_selected = metric_events_stream.is_selected()
         events_bookmark = metric_events_stream.get_bookmark(state, metric_events_stream.name) if events_selected else bookmark
+        if events_selected and events_bookmark > sync_started_at:
+            LOGGER.warning("ticket_metric_events bookmark is in the future; reset state to an earlier "
+                           "safe timestamp to recover potentially skipped records")
         max_event_time = events_bookmark
         traversal_floor = min(bookmark, events_bookmark)
 
@@ -214,7 +217,8 @@ class Tickets(PaginatedStream):
                     event_time = metric_events_stream.get_replication_datetime(event)
                     if event_time < events_bookmark:
                         continue
-                    max_event_time = max(max_event_time, event_time)
+                    if event_time <= sync_started_at:
+                        max_event_time = max(max_event_time, event_time)
                     zendesk_metrics.capture('ticket_metric_event')
                     metric_events_stream.count += 1
                     yield (metric_events_stream.stream, event)

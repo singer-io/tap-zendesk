@@ -37,9 +37,21 @@ now uses the paginated replacements listed in Zendesk's
   `GET /api/v2/tickets/{id}?include=metric_events`, because Zendesk documents that
   sideload for a single ticket only, instead of the retired incremental endpoint. This
   costs about one extra request per ticket (batched like audits). It keeps its own `time`
-  bookmark, so existing state works unchanged. When the `tickets` and
-  `ticket_metric_events` bookmarks differ, tickets are walked from the earlier one so no
-  events are skipped. Events at the bookmark boundary may be replayed; upsert by `id`.
+  bookmark. When the `tickets` and `ticket_metric_events` bookmarks differ, tickets are walked
+  from the earlier one. Events dated after the start of the sync are still emitted, but do
+  not advance the bookmark; Zendesk notes that [breach events are recorded before a breach](https://developer.zendesk.com/documentation/ticketing/reference-guides/ticket-metric-event-types-reference/#breach-events).
+  The latest eligible event at or before sync start advances the bookmark. Events
+  may be replayed; upsert by `id`. This relies on ticket updates making affected tickets
+  eligible for traversal, and does not guarantee recovery of events published late without
+  a corresponding ticket update.
+
+  **Recovery from a future bookmark:** This change does not rewind existing state. After
+  deploying it, reset both `tickets.generated_timestamp` and `ticket_metric_events.time`
+  to a safe timestamp before the first potentially missed event using the integration's
+  supported reset/resync procedure. Replay and upsert records by `id`, and verify recovery
+  through the normal authorized workflow. Archived tickets are included only when the
+  Search strategy is selected as described above; Search has indexing and result-limit
+  caveats. Until the fix is deployed, a reset alone can reproduce the future bookmark.
 - **Bookmarks are saved only after every ticket page has been read.** List Tickets is
   ordered by `updated_at` while the `tickets` bookmark is `generated_timestamp`, so a
   bookmark saved part way through could skip tickets after an interruption. An
