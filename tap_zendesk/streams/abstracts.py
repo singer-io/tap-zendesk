@@ -294,21 +294,17 @@ class PaginatedStream(Stream):
             if self.replication_method == "INCREMENTAL":
                 replication_datetime = self.get_replication_datetime(record)
 
-                if replication_datetime < bookmark_date:
-                    if self.stop_on_old_record:
-                        break
-                    continue
+                if replication_datetime >= bookmark_date:
+                    current_max_bookmark_date = max(
+                        current_max_bookmark_date, replication_datetime
+                    )
+                    if self.is_selected():
+                        self.count += 1
+                        yield (self.stream, record)
 
-                current_max_bookmark_date = max(
-                    current_max_bookmark_date, replication_datetime
-                )
-                if self.is_selected():
-                    self.count += 1
-                    yield (self.stream, record)
-
-                for child in self.child_to_sync:
-                    yield from child.sync(state=state, parent_obj=record)
-                    self.emit_sub_stream_metrics(child)
+                    for child in self.child_to_sync:
+                        yield from child.sync(state=state, parent_obj=record)
+                        self.emit_sub_stream_metrics(child)
             elif self.replication_method == "FULL_TABLE":
                 if self.is_selected():
                     self.count += 1
