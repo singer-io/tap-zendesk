@@ -40,22 +40,30 @@ class Tickets(PaginatedStream):
     pagination_type = "cursor"
     children = ['ticket_audits', 'ticket_metrics', 'ticket_metric_events', 'ticket_comments', 'side_conversations']
 
-    def get_objects(self, **kwargs):
+    def get_objects(self, *args, **kwargs):
         """
         Yield tickets from List Tickets. `include=metric_sets` side-loads metric sets either as
         a top-level collection keyed by `ticket_id` or nested in each ticket as `metric_set`;
         both are normalised to the nested form read by `sync`.
         """
+        traversal_floor = kwargs.get("traversal_floor", None)
+
         pages = http.get_cursor_based(
             self.get_stream_endpoint(), http.get_credential(self.config),
             self.request_timeout, self.page_size, **kwargs)
 
+        has_bookmark_surpassed = False
+
         for page in pages:
+            if has_bookmark_surpassed:
+                break
             metric_sets = {metric_set.get('ticket_id'): metric_set
                            for metric_set in page.get('metric_sets') or []}
             for ticket in self.get_nested_value(page, self.item_key, []) or []:
                 if not ticket.get('metric_set') and ticket.get('id') in metric_sets:
                     ticket['metric_set'] = metric_sets[ticket['id']]
+                current_ts = datetime.fromtimestamp(ticket.get('generated_timestamp'), tz=timezone.utc).replace(tzinfo=pytz.UTC)
+                has_bookmark_surpassed = True if current_ts < traversal_floor else False
                 yield ticket
 
     def get_search_window(self):
@@ -179,7 +187,7 @@ class Tickets(PaginatedStream):
         tickets = sync_strategy(params={
             'sort': '-updated_at',
             'include': 'metric_sets'
-        })
+        }, traversal_floor=traversal_floor)
 
         if audits_stream.is_selected():
             LOGGER.info("Syncing ticket_audits per ticket...")
@@ -228,9 +236,6 @@ class Tickets(PaginatedStream):
             else:
                 generated_timestamp_dt = datetime.fromtimestamp(ticket.get('generated_timestamp'), tz=timezone.utc).replace(tzinfo=pytz.UTC)
 
-            # The API doesn't filter by start_time, so filter client side.
-            if not read_with_search and generated_timestamp_dt < bookmark:
-                break
             if generated_timestamp_dt < traversal_floor:
                 continue
 
