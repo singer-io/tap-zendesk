@@ -107,6 +107,18 @@
                 "null",
                 "string"
               ]
+            },
+            "email_ccs": {
+              "type": [
+                "null",
+                "array"
+              ],
+              "items": {
+                "type": [
+                  "null",
+                  "integer"
+                ]
+              }
             }
           }
         },
