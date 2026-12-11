@@ -163,16 +163,16 @@ class TestTicketAuditsEmailCcAttributes(unittest.TestCase):
     """ Email/CC attributes returned for email-channel audits must not be dropped. """
 
     EMAIL_AUDIT = {
-        "id": 59333266420635,
-        "ticket_id": 151421,
-        "author_id": 56984121552411,
+        "id": 1000000000001,
+        "ticket_id": 2001,
+        "author_id": 3001,
         "metadata": {
             "system": {
-                "message_id": "<553e1463@prdexsrv21.erieinsurance.com>",
-                "email_id": "01M8HH83R888Y06KQ2478ANEXP",
-                "ip_address": "10.156.5.44",
-                "raw_email_identifier": "25906955/e4fc6e4d.eml",
-                "json_email_identifier": "25906955/e4fc6e4d.json",
+                "message_id": "<message-id-1@mail.example.com>",
+                "email_id": "EMAIL_ID_0001",
+                "ip_address": "192.0.2.1",
+                "raw_email_identifier": "tenant-1/email-0001.eml",
+                "json_email_identifier": "tenant-1/email-0001.json",
                 "eml_redacted": False,
             },
             "custom": {},
@@ -182,14 +182,14 @@ class TestTicketAuditsEmailCcAttributes(unittest.TestCase):
             "suspension_type_id": None,
         },
         "events": [
-            {"id": 59333266421915, "type": "EmailCcChange",
+            {"id": 1000000000002, "type": "EmailCcChange",
              "previous_email_ccs": [],
-             "current_email_ccs": ["customercare_np_test@erieinsurance.com"]},
-            {"id": 59333266421916, "type": "Comment",
+             "current_email_ccs": ["cc@example.com"]},
+            {"id": 1000000000003, "type": "Comment",
              "via": {"channel": "email", "source": {
                  "from": {"address": "a@example.com", "name": "A"},
                  "to": {"name": "Support", "address": "s@example.com",
-                        "email_ccs": [538042456638]},
+                        "email_ccs": [4001]},
                  "rel": None}}},
         ],
         "via": {
@@ -198,16 +198,16 @@ class TestTicketAuditsEmailCcAttributes(unittest.TestCase):
                 "from": {"address": "a@example.com", "name": "A",
                          "original_recipients": ["a@example.com", "b@example.com"]},
                 "to": {"name": "Support", "address": "s@example.com",
-                       "email_ccs": [538042456638]},
+                       "email_ccs": [4001]},
                 "rel": None,
             },
         },
     }
 
     def test_email_audit_is_unchanged(self):
-        record = dict(self.EMAIL_AUDIT, created_at="2026-11-28T16:54:08Z")
+        record = dict(self.EMAIL_AUDIT, created_at="2026-01-01T00:00:00Z")
         out = transform(record)
-        self.assertEqual(out.pop("created_at"), "2026-11-28T16:54:08.000000Z")
+        self.assertEqual(out.pop("created_at"), "2026-01-01T00:00:00.000000Z")
         record.pop("created_at")
         self.assertEqual(out, record)
 
@@ -218,7 +218,7 @@ class TestTicketAuditsEmailCcAttributes(unittest.TestCase):
 
     def test_metadata_system_email_fields(self):
         system = transform(self.EMAIL_AUDIT)["metadata"]["system"]
-        self.assertEqual(system["email_id"], "01M8HH83R888Y06KQ2478ANEXP")
+        self.assertEqual(system["email_id"], "EMAIL_ID_0001")
         self.assertIs(system["eml_redacted"], False)
 
     def test_metadata_flags_options_and_suspension_type(self):
@@ -233,15 +233,15 @@ class TestTicketAuditsEmailCcAttributes(unittest.TestCase):
 
     def test_via_source_to_email_ccs(self):
         out = transform(self.EMAIL_AUDIT)
-        self.assertEqual(out["via"]["source"]["to"]["email_ccs"], [538042456638])
+        self.assertEqual(out["via"]["source"]["to"]["email_ccs"], [4001])
         event_via = out["events"][1]["via"]
-        self.assertEqual(event_via["source"]["to"]["email_ccs"], [538042456638])
+        self.assertEqual(event_via["source"]["to"]["email_ccs"], [4001])
 
     def test_email_cc_change_event(self):
         event = transform(self.EMAIL_AUDIT)["events"][0]
         self.assertEqual(event["previous_email_ccs"], [])
         self.assertEqual(event["current_email_ccs"],
-                         ["customercare_np_test@erieinsurance.com"])
+                         ["cc@example.com"])
 
     def test_new_fields_survive_catalog_round_trip(self):
         schema = Schema.from_dict(load_schema("ticket_audits.json")).to_dict()
@@ -249,7 +249,7 @@ class TestTicketAuditsEmailCcAttributes(unittest.TestCase):
             out = transformer.transform(self.EMAIL_AUDIT, schema)
             self.assertEqual(transformer.removed, set())
         self.assertEqual(out["events"][0]["current_email_ccs"],
-                         ["customercare_np_test@erieinsurance.com"])
+                         ["cc@example.com"])
 
     def test_ticket_comments_keep_shared_email_fields(self):
         # Comments share the metadata/via schemas with audits.
@@ -261,7 +261,7 @@ class TestTicketAuditsEmailCcAttributes(unittest.TestCase):
                 record, resolve_refs(load_schema("ticket_comments.json")))
             self.assertEqual(transformer.removed, set())
         self.assertEqual(out["metadata"], record["metadata"])
-        self.assertEqual(out["via"]["source"]["to"]["email_ccs"], [538042456638])
+        self.assertEqual(out["via"]["source"]["to"]["email_ccs"], [4001])
 
 
 def resolve_refs(schema):
