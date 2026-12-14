@@ -1,5 +1,8 @@
 # Changelog
 
+## 2.13.0
+  * Add few more custom fields in `ticket_audits` schema [#211](https://github.com/singer-io/tap-zendesk/pull/211)
+
 ## 2.12.0
   * Sync archived tickets using the Search API [#208](https://github.com/singer-io/tap-zendesk/pull/208)
   * Add `search_window_days` and `disable_archived_tickets` config options [#208](https://github.com/singer-io/tap-zendesk/pull/208)

@@ -276,6 +276,30 @@
               "integer"
             ]
           },
+          "previous_email_ccs": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "type": [
+                "null",
+                "string"
+              ]
+            }
+          },
+          "current_email_ccs": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "type": [
+                "null",
+                "string"
+              ]
+            }
+          },
           "value": {
             "anyOf": [
               {
@@ -320,6 +344,18 @@
                           "null",
                           "string"
                         ]
+                      },
+                      "email_ccs": {
+                        "type": [
+                          "null",
+                          "array"
+                        ],
+                        "items": {
+                          "type": [
+                            "null",
+                            "integer"
+                          ]
+                        }
                       }
                     },
                     "type": [
@@ -540,12 +576,32 @@
             ]
           }
         },
+        "suspension_type_id": {
+          "type": [
+            "null",
+            "integer"
+          ]
+        },
         "flags_options": {
           "type": [
             "null",
             "object"
           ],
           "properties": {
+            "21": {
+              "type": [
+                "null",
+                "object"
+              ],
+              "properties": {
+                "trusted": {
+                  "type": [
+                    "null",
+                    "boolean"
+                  ]
+                }
+              }
+            },
             "2": {
               "type": [
                 "null",
@@ -624,6 +680,18 @@
               "type": [
                 "null",
                 "string"
+              ]
+            },
+            "email_id": {
+              "type": [
+                "null",
+                "string"
+              ]
+            },
+            "eml_redacted": {
+              "type": [
+                "null",
+                "boolean"
               ]
             },
             "raw_email_identifier": {
@@ -788,6 +856,18 @@
                     "null",
                     "string"
                   ]
+                },
+                "email_ccs": {
+                  "type": [
+                    "null",
+                    "array"
+                  ],
+                  "items": {
+                    "type": [
+                      "null",
+                      "integer"
+                    ]
+                  }
                 }
               }
             },
