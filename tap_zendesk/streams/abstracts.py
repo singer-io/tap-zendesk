@@ -305,6 +305,9 @@ class PaginatedStream(Stream):
                     for child in self.child_to_sync:
                         yield from child.sync(state=state, parent_obj=record)
                         self.emit_sub_stream_metrics(child)
+                elif replication_datetime < bookmark_date and self.stop_on_old_record: 
+                    LOGGER.info("found record older than current last bookmark %s %s",replication_datetime, bookmark_date)
+                    break
             elif self.replication_method == "FULL_TABLE":
                 if self.is_selected():
                     self.count += 1
