@@ -1,5 +1,8 @@
 # Changelog
 
+## 2.13.1
+  * Lowercase the configured subdomain so discovery works for mixed-case subdomains
+
 ## 2.13.0
   * Add few more custom fields in `ticket_audits` schema [#211](https://github.com/singer-io/tap-zendesk/pull/211)
 
