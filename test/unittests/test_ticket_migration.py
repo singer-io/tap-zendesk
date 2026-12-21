@@ -292,7 +292,7 @@ class TestTicketMetricSets(unittest.TestCase):
 
         self.assertEqual(run.list_calls.call_args.args[0], "https://example.zendesk.com/api/v2/tickets")
         self.assertEqual(run.list_calls.call_args.kwargs["params"],
-                         {"page[size]": 100, "sort": "updated_at", "include": "metric_sets"})
+                         {"page[size]": 100, "sort": "-updated_at", "include": "metric_sets"})
 
 
 class TestInterruptedTicketSync(unittest.TestCase):
@@ -361,7 +361,7 @@ class TestFullAccountScans(unittest.TestCase):
             self.assertFalse(allow_redirects)
             self.assertEqual(url, f"https://example.zendesk.com/api/v2/{stream.name}")
             offset = (request.call_count - 1) * stream.page_size
-            expected_params = {"page[size]": 100, "sort": "updated_at"}
+            expected_params = {"page[size]": 100, "sort": "-updated_at"}
             if stream.name == "tickets":
                 expected_params["include"] = "metric_sets"
             if offset:
@@ -371,7 +371,7 @@ class TestFullAccountScans(unittest.TestCase):
             end = min(offset + stream.page_size, record_count)
             records = []
             for record_id in range(offset + 1, end + 1):
-                timestamp = last_timestamp if record_id == record_count else self.old_timestamp
+                timestamp = last_timestamp if record_id == 1 else self.old_timestamp
                 if stream.name == "tickets":
                     record = make_ticket(record_id, timestamp)
                 else:
@@ -394,11 +394,12 @@ class TestFullAccountScans(unittest.TestCase):
             request = stack.enter_context(patch("tap_zendesk.http.requests.get", side_effect=list_page))
             records = list(stream.sync(state))
 
-            self.assertEqual(request.call_count, max(1, (record_count + 99) // 100))
+            expected_calls = 2 if stream.name == "tickets" and record_count > stream.page_size else 1
+            self.assertEqual(request.call_count, expected_calls)
             child_request.assert_not_called()
         return [record["id"] for _, record in records]
 
-    def test_unchanged_accounts_repeat_the_full_scan_without_emitting_old_records(self):
+    def test_unchanged_accounts_stop_after_first_page_without_emitting_old_records(self):
         for stream_class in self.stream_classes:
             with self.subTest(stream=stream_class.name):
                 state = {"bookmarks": {stream_class.name: {stream_class.replication_key: self.bookmark}}}
@@ -407,12 +408,12 @@ class TestFullAccountScans(unittest.TestCase):
                     self.assertEqual(self.assert_scan(stream_class, state, 10001, self.old_timestamp), [])
                     self.assertEqual(state, original)
 
-    def test_final_page_change_and_boundary_replay_each_require_a_full_scan(self):
+    def test_newest_change_and_boundary_replay_stop_after_first_old_record(self):
         for stream_class in self.stream_classes:
             with self.subTest(stream=stream_class.name):
                 state = {"bookmarks": {stream_class.name: {stream_class.replication_key: self.bookmark}}}
                 for _ in range(2):
-                    self.assertEqual(self.assert_scan(stream_class, state, 10001, self.new_timestamp), [10001])
+                    self.assertEqual(self.assert_scan(stream_class, state, 10001, self.new_timestamp), [1])
                     self.assertEqual(state["bookmarks"][stream_class.name][stream_class.replication_key],
                                      self.new_timestamp)
 

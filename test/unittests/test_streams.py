@@ -450,10 +450,10 @@ class TestOrganizations(unittest.TestCase):
         self.assertEqual(result, {"fallback": True})
         mock_raise_or_log.assert_called_once()
 
-    def test_update_params_sorts_by_updated_at(self):
+    def test_update_params_sorts_by_updated_at_descending(self):
         stream = Organizations(client=MagicMock(), config=make_config())
         stream.update_params(state={})
-        self.assertEqual(stream.params, {'sort': 'updated_at'})
+        self.assertEqual(stream.params, {'sort': '-updated_at'})
 
     @patch.object(Organizations, 'get_objects')
     def test_sync_yields_records_and_updates_bookmark(self, mock_get_objects):

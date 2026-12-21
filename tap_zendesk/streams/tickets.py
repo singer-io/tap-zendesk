@@ -63,7 +63,7 @@ class Tickets(PaginatedStream):
                 if not ticket.get('metric_set') and ticket.get('id') in metric_sets:
                     ticket['metric_set'] = metric_sets[ticket['id']]
                 current_ts = datetime.fromtimestamp(ticket.get('generated_timestamp'), tz=timezone.utc).replace(tzinfo=pytz.UTC)
-                has_bookmark_surpassed = True if current_ts < traversal_floor else False
+                has_bookmark_surpassed = has_bookmark_surpassed or current_ts < traversal_floor
                 yield ticket
 
     def get_search_window(self):
