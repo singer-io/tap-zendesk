@@ -30,11 +30,11 @@ BASE_URL = "https://{subdomain}.zendesk.com/api/v2/"
 BASIC_AUTH_PREFIX = "Basic "
 
 def validate_subdomain(subdomain):
-    """Require a single ASCII DNS label, not a URL or hostname."""
+    """Require a single ASCII DNS label, not a URL or hostname; return it lowercased."""
     if not isinstance(subdomain, str) or not re.fullmatch(
             r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?", subdomain):
         raise ValueError("Zendesk subdomain must be a single DNS label of 1-63 letters, digits, or hyphens.")
-    return subdomain
+    return subdomain.lower()
 
 def validate_url(url, expected_url=None):
     """Reject credential destinations outside HTTPS Zendesk tenant origins."""

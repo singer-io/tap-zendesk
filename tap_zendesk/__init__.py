@@ -222,7 +222,7 @@ def get_session(config):
 @singer.utils.handle_top_exception(LOGGER)
 def main():
     parsed_args = singer.utils.parse_args(REQUIRED_CONFIG_KEYS)
-    validate_subdomain(parsed_args.config["subdomain"])
+    parsed_args.config["subdomain"] = validate_subdomain(parsed_args.config["subdomain"])
 
     dev_mode = getattr(parsed_args, 'dev', False)
     if dev_mode:

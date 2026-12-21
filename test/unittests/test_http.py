@@ -1234,3 +1234,9 @@ class TestHttpPaginationHelpers(unittest.TestCase):
                 datetime.datetime.now(datetime.timezone.utc)
             ))
             mock_call_api.assert_called_once()
+
+
+class TestValidateSubdomainCase(unittest.TestCase):
+    def test_mixed_case_subdomain_is_lowercased(self):
+        # requests lowercases the request host, so the subdomain must match that form.
+        self.assertEqual(http.validate_subdomain("Eriecustomersupport1762891274"), "eriecustomersupport1762891274")
